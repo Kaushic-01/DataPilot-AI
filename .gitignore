@@ -1,0 +1,50 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# VS Code
+.vscode/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Backup applications
+app_backup*.py
+app_original.py
+analyst_workspace.py
+
+# Generated reports
+reports/
+
+# Uploaded datasets
+data/*
+!data/dirty_sales.csv
+
+# Logs
+*.log
+
+# Testing cache
+.pytest_cache/
+.coverage
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini

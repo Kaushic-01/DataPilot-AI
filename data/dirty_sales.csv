@@ -1,0 +1,14 @@
+Customer ID,Customer Name,City,Sales,Profit,Category
+101,Rahul,Bangalore,25000,5000,Furniture
+102,Priya,Chennai,32000,6500,Technology
+103,Arjun,,18000,3500,Office Supplies
+104, Sneha ,Mumbai,,4200,Furniture
+105,Vijay,Delhi,45000,,Technology
+105,Vijay,Delhi,45000,,Technology
+106,Anjali,Chennai,22000,4500,
+107,Karthik,Bangalore,35000,7000,Furniture
+108,Meera,Mumbai,,3000,Technology
+109,Sanjay,Delhi,28000,5600,Furniture
+110,Divya,,40000,8000,Technology
+111,Ravi,Chennai,15000,2500,Office Supplies
+111,Ravi,Chennai,15000,2500,Office Supplies

@@ -1,0 +1,1451 @@
+import streamlit as st
+
+from agents.master_agent import run_master_agent
+from agents.report_agent import (
+    generate_excel_report,
+    generate_pdf_report
+)
+
+from agents.sql_agent import (
+    run_sql_agent,
+    InsufficientDataError
+)
+from agents.chart_agent import (
+    detect_chart_type,
+    use_previous_result,
+    generate_chart,
+    prepare_chart_question,
+    prepare_aggregated_chart_data
+)
+from agents.memory import (
+    initialize_memory,
+    save_conversation,
+    get_history,
+    clear_memory,
+    resolve_question,
+    compare_profit_margins
+)
+
+from agents.tool_router import run_agent
+
+from tools.data_analysis import (
+    numerical_analysis,
+    categorical_analysis,
+    detect_outliers,
+    skewness_analysis,
+    correlation_analysis,
+    business_kpis,
+    generate_insights
+)
+from agents.analyst_agent import (
+    get_available_models,
+    generate_ai_summary,
+    ask_about_data,
+    MODEL_NAME
+)
+from database.db_connection import (
+    create_database,
+    get_table_schema,
+    preview_table,
+    get_row_count,
+    execute_query
+)
+
+from tools.visualization import (
+    bar_chart,
+    line_chart,
+    pie_chart,
+    donut_chart,
+    histogram,
+    scatter_plot,
+    box_plot,
+    correlation_heatmap,
+    treemap,
+    area_chart,
+    recommend_charts
+)
+
+from tools.data_analysis import get_numeric_data
+
+from tools.data_cleaning import (
+    clean_column_names,
+    remove_whitespace,
+    remove_duplicates,
+    fill_numerical_missing,
+    fill_categorical_missing,
+    remove_missing_rows,
+    cleaning_report
+)
+
+from tools.data_loader import (
+    load_data,
+    get_data_overview,
+    get_column_info,
+    get_statistics
+)
+
+import hashlib
+import pandas as pd
+import plotly.express as px
+
+st.set_page_config(page_title="AI Data Analyst", page_icon=":material/analytics:",
+                   layout="wide", initial_sidebar_state="expanded")
+st.markdown("""
+<style>
+.block-container {max-width:1400px;padding-top:3.3rem;padding-bottom:4rem}
+[data-testid="stSidebar"] {border-right:1px solid #8094af33}
+[data-testid="stMetric"] {border:1px solid #8094af38;border-radius:14px;
+padding:16px;background:linear-gradient(130deg,#5083b012,transparent)}
+[data-testid="stMetricValue"] {font-size:clamp(1.15rem,2vw,1.85rem);font-weight:650}
+[data-testid="stChatMessage"] {border:1px solid #859bb82b;border-radius:15px}
+h1,h2,h3 {letter-spacing:-.025em}
+.kicker {font-size:11px;letter-spacing:2px;font-weight:700;color:#249e91}
+@media(prefers-color-scheme:dark){.kicker{color:#57d7c0}}
+</style>""",unsafe_allow_html=True)
+
+PAGES = ["Dashboard","Data explorer","Data cleaning","Analytics","Visual studio",
+         "SQL workspace","AI analyst","Report centre","Settings"]
+state=st.session_state
+
+def dashboard(data):
+    fields=business_kpis(data)
+    cards=list(fields.items()) or list(get_data_overview(data).items())[:4]
+    for start in range(0,len(cards),5):
+        row=cards[start:start+5]
+        for box,(key,value) in zip(st.columns(len(row)),row):
+            fmt=",.0f" if key in ("Unique Customers","Total Rows","Total Columns","Missing Values","Duplicate Rows") else ",.2f"
+            box.metric(key,format(value,fmt)+("%" if "(%)" in key else ""))
+    left,right=st.columns([1.8,1])
+    with left, st.container(border=True):
+        st.subheader("Measure breakdown")
+        measures=list(get_numeric_data(data).columns)
+        labels=[col for col in data if col not in measures and 1<data[col].nunique()<=60]
+        labels.sort(key=lambda c:(str(c).lower()!="category",data[c].nunique()))
+        if measures:
+            a,b,c=st.columns(3)
+            metric=a.selectbox("Measure",measures)
+            group=b.selectbox("Group by",labels or [None],format_func=lambda x:x or "Distribution")
+            method=c.selectbox("Calculation",["Total","Average","Median"],disabled=group is None)
+            if group is None:
+                fig=px.histogram(data,x=metric,nbins=20)
+            else:
+                series=data.groupby(group,observed=True,dropna=False)[metric]
+                scores={"Total":lambda:series.sum(min_count=1),"Average":series.mean,"Median":series.median}[method]()
+                scores=scores.dropna().nlargest(10).sort_values()
+                fig=px.bar(x=scores.tolist(),y=scores.index.astype(str).tolist(),orientation="h",
+                           labels={"x":str(metric),"y":str(group)},text_auto=",.2f")
+                fig.update_yaxes(type="category")
+                st.caption("Up to ten groups, ranked by the selected calculation.")
+            fig.update_traces(marker_color="#23ad99")
+            fig.update_layout(height=320,margin=dict(l=8,r=16,t=10,b=10))
+            st.plotly_chart(fig,width="stretch")
+        else:
+            st.info("No numeric measures found. Explore frequencies in Analytics.")
+    with right, st.container(border=True):
+        st.subheader("Data quality")
+        missing=int(data.isna().sum().sum())
+        dup=int(data.duplicated().sum())
+        st.caption("Populated cells")
+        st.progress(1-missing/data.size)
+        st.write(f"{data.size-missing:,} of {data.size:,} cells filled")
+        st.divider()
+        st.write(f"**{missing:,}** missing values")
+        st.write(f"**{dup:,}** duplicate rows")
+        if missing or dup:
+            st.warning("Review Data cleaning before using totals.")
+        else:
+            st.success("No missing cells or duplicate rows.")
+        st.caption("These checks do not assess whether individual values are correct.")
+    st.subheader("First five records")
+    st.dataframe(data.head(),hide_index=True,width="stretch")
+
+
+def reports(data,name,cleaned):
+    st.caption("Downloads use the active dataset. The Excel workbook includes all active rows.")
+    for area,(label,ext,builder,mime,description) in zip(st.columns(2),[
+        ("Excel workbook","xlsx",generate_excel_report,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Full dataset, statistics and quality checks"),
+        ("PDF summary","pdf",generate_pdf_report,"application/pdf","Printable overview, KPIs and distribution analysis")
+    ]):
+        with area,st.container(border=True):
+            st.subheader(label)
+            st.write(description)
+            if st.button("Generate "+ext.upper(),key="build_"+ext,type="primary"):
+                with st.spinner("Preparing "+label):
+                    state.exports[ext]=builder(data,name,cleaned)
+            if ext in state.exports:
+                st.download_button("Download "+ext.upper(),state.exports[ext],
+                    file_name="Business_Report."+ext,mime=mime,on_click="ignore")
+
+
+with st.sidebar:
+    st.markdown('<div class="kicker">ANALYTICS WORKSPACE</div>',unsafe_allow_html=True)
+    st.title("AI Data Analyst")
+    page=st.radio("Navigation",PAGES,label_visibility="collapsed")
+    st.divider()
+    uploaded_file=st.file_uploader("Data source",type=["csv","xlsx"])
+    st.caption("CSV or first Excel worksheet")
+
+if page=="Settings":
+    st.title("Settings")
+    st.subheader("Local model")
+    st.code(MODEL_NAME)
+    st.caption("To change the model, edit MODEL_NAME in agents/analyst_agent.py.")
+    if st.button("Check Ollama connection"):
+        try:
+            models=get_available_models()
+            st.write(models)
+            if MODEL_NAME in models:
+                st.success("Configured model is available.")
+            else:
+                st.warning("Configured model was not found.")
+        except Exception as exc:
+            st.error(str(exc))
+    if st.button("Clear chat history"):
+        clear_memory()
+        st.success("History cleared.")
+    st.stop()
+
+if uploaded_file is None:
+    st.title("Explore your data")
+    st.info("Upload a CSV or Excel file in the sidebar to begin.")
+    for box,title,desc in zip(st.columns(3),["01   Inspect","02   Analyse","03   Share"],
+        ["Review missing cells and duplicate rows.","Ask a question or compare groups in a chart.","Export an Excel workbook or PDF summary."]):
+        with box.container(border=True):
+            st.subheader(title)
+            st.write(desc)
+    st.stop()
+
+try:
+    uploaded_file.seek(0)
+    df=load_data(uploaded_file)
+    if df.empty:
+        st.warning("This file has no data rows.")
+        st.stop()
+    source=(uploaded_file.name,hashlib.sha256(uploaded_file.getbuffer()).hexdigest())
+    defaults=dict(standardize=False,whitespace=False,duplicates=False,missing_rows=False,
+                  numerical_method="None",categorical_method="None",apply=False)
+    if state.get("source_id")!=source:
+        state.source_id=source
+        state.recipe=defaults.copy()
+        state.exports={}
+        clear_memory()
+    st.markdown('<div class="kicker">DATA WORKSPACE</div>',unsafe_allow_html=True)
+    st.title(page)
+    if page=="Data cleaning":
+        st.caption("Save changes to apply them across the workspace. The uploaded file stays intact.")
+        cfg=state.recipe
+        with st.form("clean_"+source[1]):
+            a,b=st.columns(2)
+            standardize=a.checkbox("Standardize column names",value=cfg["standardize"])
+            whitespace=a.checkbox("Remove extra spaces",value=cfg["whitespace"])
+            duplicates=a.checkbox("Remove duplicate rows",value=cfg["duplicates"])
+            missing_rows=a.checkbox("Drop remaining incomplete rows",value=cfg["missing_rows"])
+            num=["None","Mean","Median","Zero"]
+            cat=["None","Mode","Unknown"]
+            numerical_method=b.selectbox("Numeric missing values",num,index=num.index(cfg["numerical_method"]))
+            categorical_method=b.selectbox("Text missing values",cat,index=cat.index(cfg["categorical_method"]))
+            b.caption("Filling values affects all eligible columns. Review IDs and financial fields.")
+            apply_cleaning=st.toggle("Use cleaned data",value=cfg["apply"])
+            if st.form_submit_button("Save changes",type="primary"):
+                state.recipe=dict(standardize=standardize,whitespace=whitespace,duplicates=duplicates,
+                    missing_rows=missing_rows,numerical_method=numerical_method,
+                    categorical_method=categorical_method,apply=apply_cleaning)
+    opts=state.recipe
+    standardize,whitespace,duplicates,missing_rows,numerical_method,categorical_method,apply_cleaning=[opts[k] for k in defaults]
+    if state.get("active_recipe")!=opts:
+        state.exports={}
+        state.active_recipe=opts.copy()
+    cleaned_df=df.copy()
+    if apply_cleaning:
+        # Standardize column names
+        if standardize:
+            cleaned_df = clean_column_names(
+                cleaned_df
+            )
+        # Remove unnecessary spaces
+        if whitespace:
+            cleaned_df = remove_whitespace(
+                cleaned_df
+            )
+        # Remove duplicates
+        if duplicates:
+            cleaned_df = remove_duplicates(
+                cleaned_df
+            )
+        # Numerical treatment
+        cleaned_df = fill_numerical_missing(
+            cleaned_df,
+            numerical_method
+        )
+        # Categorical treatment
+        cleaned_df = fill_categorical_missing(
+            cleaned_df,
+            categorical_method
+        )
+        # Remove remaining incomplete rows
+        if missing_rows:
+            cleaned_df = remove_missing_rows(
+                cleaned_df
+            )
+    analysis_df=cleaned_df
+    mode="Cleaned" if apply_cleaning else "Original"
+    st.sidebar.caption(f"{len(df):,} uploaded rows  ·  {len(analysis_df):,} active")
+    st.caption(f"{mode}   /   {uploaded_file.name}   /   {len(analysis_df):,} rows   /   {analysis_df.shape[1]} columns")
+    if apply_cleaning and (numerical_method!="None" or categorical_method!="None"):
+        st.caption("Missing-value treatment is enabled. Totals may include estimates.")
+    if page=="Data cleaning":
+        if apply_cleaning:
+            st.success("Cleaning operations completed!")
+            # Cleaning report
+            st.subheader("Before vs After Cleaning")
+            report = cleaning_report(
+                df,
+                cleaned_df
+            )
+            st.dataframe(
+                report,
+                width="stretch",
+                hide_index=True
+            )
+            # KPI Cards
+            c1, c2, c3 = st.columns(3)
+            c1.metric(
+                "Rows Removed",
+                len(df) - len(cleaned_df)
+            )
+            c2.metric(
+                "Remaining Missing Values",
+                int(cleaned_df.isnull().sum().sum())
+            )
+            c3.metric(
+                "Remaining Duplicates",
+                int(cleaned_df.duplicated().sum())
+            )
+            st.divider()
+            # Cleaned dataset preview
+            st.subheader("Cleaned Dataset")
+            st.dataframe(
+                cleaned_df.head(50),
+                width="stretch"
+            )
+            if cleaned_df.empty:
+                st.warning(
+                    "No rows remain after cleaning."
+                )
+            else:
+                # Download cleaned dataset
+                csv = cleaned_df.to_csv(
+                    index=False
+                ).encode("utf-8-sig")
+                st.download_button(
+                    label="Download Cleaned Dataset",
+                    data=csv,
+                    file_name="cleaned_dataset.csv",
+                    mime="text/csv"
+                )
+        else:
+            st.dataframe(get_column_info(df),hide_index=True,width="stretch")
+        st.stop()
+    if analysis_df.empty:
+        st.warning("No rows remain. Change the settings in Data cleaning.")
+        st.stop()
+    if page=="Dashboard":
+        dashboard(analysis_df)
+    elif page=="Data explorer":
+        df=analysis_df
+        overview=get_data_overview(df)
+        tab1,tab2,tab3,tab4=st.tabs(["Preview","Columns","Statistics","Data types"])
+        # Dataset preview
+        with tab1:
+            st.subheader("Dataset Preview")
+            st.dataframe(
+                df.head(20),
+                width="stretch"
+            )
+        # Column information
+        with tab2:
+            st.subheader("Column Analysis")
+            st.dataframe(
+                get_column_info(df),
+                width="stretch"
+            )
+        # Statistical summary
+        with tab3:
+            st.subheader("Descriptive Statistics")
+            st.dataframe(
+                get_statistics(df).astype(str),
+                width="stretch"
+            )
+        # Data types
+        with tab4:
+            left, right = st.columns(2)
+            with left:
+                st.subheader("Numerical Columns")
+                st.write(
+                    overview["Numerical Columns"]
+                )
+            with right:
+                st.subheader("Categorical Columns")
+                st.write(
+                    overview["Categorical Columns"]
+                )
+    elif page=="Analytics":
+        # Business KPIs
+        st.subheader("Business KPIs")
+        kpis = business_kpis(analysis_df)
+        if kpis:
+            kpi_items = list(kpis.items())
+            for i in range(0, len(kpi_items), 4):
+                row = kpi_items[i:i + 4]
+                cols = st.columns(len(row))
+                for col, (name, value) in zip(
+                    cols, row
+                ):
+                    if "(%)" in name:
+                        col.metric(
+                            name,
+                            f"{value:,.2f}%"
+                        )
+                    elif name == "Unique Customers":
+                        col.metric(
+                            name,
+                            f"{value:,}"
+                        )
+                    else:
+                        col.metric(
+                            name,
+                            f"{value:,.2f}"
+                        )
+        else:
+            st.info(
+                "No supported business KPI columns detected."
+            )
+        st.divider()
+        # Numerical Analysis
+        with st.expander(
+            "1. Numerical Analysis",
+            expanded=True
+        ):
+            numerical = numerical_analysis(
+                analysis_df
+            )
+            if numerical.empty:
+                st.info("No numerical measures found.")
+            else:
+                st.dataframe(
+                    numerical,
+                    width="stretch"
+                )
+        # Categorical Analysis
+        with st.expander(
+            "2. Categorical Analysis"
+        ):
+            categorical = categorical_analysis(
+                analysis_df
+            )
+            if categorical.empty:
+                st.info("No categorical values found.")
+            else:
+                st.dataframe(
+                    categorical,
+                    width="stretch",
+                    hide_index=True
+                )
+        # Outlier Detection
+        with st.expander(
+            "3. Outlier Detection"
+        ):
+            st.write(
+                "Outliers are detected using the IQR method."
+            )
+            outliers = detect_outliers(
+                analysis_df
+            )
+            if outliers.empty:
+                st.info("No numerical data available.")
+            else:
+                st.dataframe(
+                    outliers,
+                    width="stretch",
+                    hide_index=True
+                )
+                total_outliers = int(
+                    outliers["Outlier Count"].sum()
+                )
+                st.metric(
+                    "Total Outlier Cells",
+                    total_outliers
+                )
+        # Skewness Analysis
+        with st.expander(
+            "4. Skewness Analysis"
+        ):
+            skewness = skewness_analysis(
+                analysis_df
+            )
+            if skewness.empty:
+                st.info("No numerical data available.")
+            else:
+                st.dataframe(
+                    skewness,
+                    width="stretch",
+                    hide_index=True
+                )
+        # Correlation Analysis
+        with st.expander(
+            "5. Correlation Analysis"
+        ):
+            correlation = correlation_analysis(
+                analysis_df
+            )
+            if correlation.empty:
+                st.info(
+                    "At least two numerical measures "
+                    "are required."
+                )
+            else:
+                st.dataframe(
+                    correlation,
+                    width="stretch"
+                )
+                st.caption(
+                    "Correlation measures linear association."
+                )
+        st.divider()
+        # Automated observations
+        st.subheader("Automated Insights")
+        insights = generate_insights(
+            analysis_df
+        )
+        for insight in insights:
+            st.info(insight)
+    elif page=="Visual studio":
+        # Use the same dataset as EDA
+        viz_df = analysis_df.copy()
+        # Identify columns
+        numeric_columns = get_numeric_data(
+            viz_df
+        ).columns.tolist()
+        categorical_columns = viz_df.select_dtypes(
+            include=["object", "string", "category"]
+        ).columns.tolist()
+        all_columns = viz_df.columns.tolist()
+        # Chart recommendations
+        with st.expander(
+            "Recommended Visualisations"
+        ):
+            recommendations = recommend_charts(
+                viz_df
+            )
+            if recommendations:
+                for recommendation in recommendations:
+                    st.write(
+                        "•", recommendation
+                    )
+            else:
+                st.info(
+                    "No recommendations available."
+                )
+        st.divider()
+        # Chart selection
+        chart_type = st.selectbox(
+            "Select Chart Type",
+            [
+                "Bar Chart",
+                "Line Chart",
+                "Pie Chart",
+                "Donut Chart",
+                "Histogram",
+                "Scatter Plot",
+                "Box Plot",
+                "Correlation Heatmap",
+                "Treemap",
+                "Area Chart"
+            ]
+        )
+        fig = None
+        try:
+            if not numeric_columns:
+                st.warning(
+                    "No numerical measures were detected."
+                )
+            # Aggregated charts
+            elif chart_type in [
+                "Bar Chart",
+                "Line Chart",
+                "Pie Chart",
+                "Donut Chart",
+                "Treemap",
+                "Area Chart"
+            ]:
+                col1, col2, col3 = st.columns(3)
+                with col1:
+                    y = st.selectbox(
+                        "Measure (Y-axis)",
+                        numeric_columns
+                    )
+                x_options = [
+                    col for col in all_columns
+                    if col != y
+                ]
+                with col2:
+                    x = st.selectbox(
+                        "Dimension (X-axis)",
+                        x_options
+                    )
+                with col3:
+                    if chart_type in [
+                        "Pie Chart",
+                        "Donut Chart",
+                        "Treemap"
+                    ]:
+                        aggregation_options = [
+                            "Sum",
+                            "Count"
+                        ]
+                    else:
+                        aggregation_options = [
+                            "Sum",
+                            "Average",
+                            "Median",
+                            "Count",
+                            "Maximum",
+                            "Minimum"
+                        ]
+                    aggregation = st.selectbox(
+                        "Aggregation",
+                        aggregation_options
+                    )
+                if not x_options:
+                    st.warning(
+                        "A second column is required."
+                    )
+                else:
+                    if viz_df[x].nunique() > 50:
+                        st.warning(
+                            "This dimension has many unique "
+                            "values. The chart may be crowded."
+                        )
+                    if chart_type == "Bar Chart":
+                        fig = bar_chart(
+                            viz_df, x, y, aggregation
+                        )
+                    elif chart_type == "Line Chart":
+                        fig = line_chart(
+                            viz_df, x, y, aggregation
+                        )
+                    elif chart_type == "Pie Chart":
+                        fig = pie_chart(
+                            viz_df, x, y, aggregation
+                        )
+                    elif chart_type == "Donut Chart":
+                        fig = donut_chart(
+                            viz_df, x, y, aggregation
+                        )
+                    elif chart_type == "Treemap":
+                        fig = treemap(
+                            viz_df, x, y, aggregation
+                        )
+                    elif chart_type == "Area Chart":
+                        fig = area_chart(
+                            viz_df, x, y, aggregation
+                        )
+            # Histogram
+            elif chart_type == "Histogram":
+                column = st.selectbox(
+                    "Select Numerical Column",
+                    numeric_columns
+                )
+                bins = st.slider(
+                    "Number of Bins",
+                    min_value=5,
+                    max_value=100,
+                    value=20
+                )
+                fig = histogram(
+                    viz_df, column, bins
+                )
+            # Scatter Plot
+            elif chart_type == "Scatter Plot":
+                if len(numeric_columns) < 2:
+                    st.warning(
+                        "Select a dataset with at least "
+                        "two numerical measures."
+                    )
+                else:
+                    col1, col2, col3 = st.columns(3)
+                    with col1:
+                        x = st.selectbox(
+                            "X-axis",
+                            numeric_columns
+                        )
+                    with col2:
+                        y = st.selectbox(
+                            "Y-axis",
+                            [
+                                col for col in numeric_columns
+                                if col != x
+                            ]
+                        )
+                    with col3:
+                        color = st.selectbox(
+                            "Colour By",
+                            [None] + categorical_columns
+                        )
+                    fig = scatter_plot(
+                        viz_df, x, y, color
+                    )
+            # Box Plot
+            elif chart_type == "Box Plot":
+                col1, col2 = st.columns(2)
+                with col1:
+                    y = st.selectbox(
+                        "Numerical Column",
+                        numeric_columns
+                    )
+                with col2:
+                    x = st.selectbox(
+                        "Group By",
+                        [None] + categorical_columns
+                    )
+                fig = box_plot(
+                    viz_df, y, x
+                )
+            # Correlation Heatmap
+            elif chart_type == "Correlation Heatmap":
+                if len(numeric_columns) >= 2:
+                    fig = correlation_heatmap(
+                        viz_df
+                    )
+                else:
+                    st.warning(
+                        "At least two numerical "
+                        "measures are required."
+                    )
+            # Display chart
+            if fig is not None:
+                fig.update_layout(
+                    height=550,
+                    title_font_size=22,
+                    margin=dict(
+                        l=40,
+                        r=40,
+                        t=80,
+                        b=40
+                    )
+                )
+                st.plotly_chart(
+                    fig,
+                    width="stretch",
+                    config={
+                        "displaylogo": False,
+                        "scrollZoom": True
+                    }
+                )
+                # Download interactive HTML chart
+                chart_html = fig.to_html(
+                    include_plotlyjs=True
+                )
+                st.download_button(
+                    label="Download Interactive Chart",
+                    data=chart_html,
+                    file_name="interactive_chart.html",
+                    mime="text/html"
+                )
+        except Exception as chart_error:
+            st.error(
+                f"Unable to generate chart: {chart_error}"
+            )
+    elif page=="SQL workspace":
+        mode=st.radio("Query method",["SQL editor","Ask in English"],horizontal=True)
+        if mode=="SQL editor":
+            sql_df = analysis_df.copy()
+            if apply_cleaning:
+                st.success(
+                    "SQL is using the cleaned dataset."
+                )
+            else:
+                st.info(
+                    "SQL is using the original dataset."
+                )
+            # Create database
+            engine = create_database(sql_df)
+            try:
+                # Database information
+                c1, c2, c3 = st.columns(3)
+                c1.metric(
+                    "Database",
+                    "SQLite"
+                )
+                c2.metric(
+                    "Total Rows",
+                    get_row_count(engine)
+                )
+                c3.metric(
+                    "Total Columns",
+                    sql_df.shape[1]
+                )
+                st.divider()
+                st.subheader("Database Information")
+                st.code(
+                    "Table Name: dataset",
+                    language="text"
+                )
+                # Show schema
+                with st.expander("View Table Schema"):
+                    schema = get_table_schema(engine)
+                    st.dataframe(
+                        schema,
+                        width="stretch",
+                        hide_index=True
+                    )
+                # Preview SQL data
+                with st.expander("Preview SQL Table"):
+                    preview = preview_table(engine)
+                    st.dataframe(
+                        preview,
+                        width="stretch",
+                        hide_index=True
+                    )
+                st.divider()
+                # SQL editor
+                st.subheader("SQL Query Editor")
+                st.caption(
+                    "Only read-only SELECT and WITH "
+                    "queries are supported."
+                )
+                default_query = """SELECT *
+FROM dataset
+LIMIT 10;"""
+                query = st.text_area(
+                    "Enter your SQL query",
+                    value=default_query,
+                    height=200,
+                    key="sql_editor"
+                )
+                # Execute SQL
+                if st.button(
+                    "Execute Query",
+                    type="primary"
+                ):
+                    try:
+                        result, truncated = execute_query(
+                            engine,
+                            query
+                        )
+                        st.success(
+                            "Query executed successfully!"
+                        )
+                        st.subheader("Query Results")
+                        r1, r2 = st.columns(2)
+                        r1.metric(
+                            "Rows Displayed",
+                            result.shape[0]
+                        )
+                        r2.metric(
+                            "Columns Returned",
+                            result.shape[1]
+                        )
+                        if truncated:
+                            st.warning(
+                                "Only the first 1,000 rows "
+                                "are displayed and exported."
+                            )
+                        st.dataframe(
+                            result,
+                            width="stretch",
+                            hide_index=True
+                        )
+                        csv = result.to_csv(
+                            index=False
+                        ).encode("utf-8-sig")
+                        st.download_button(
+                            label="Download Query Results",
+                            data=csv,
+                            file_name="sql_results.csv",
+                            mime="text/csv",
+                            on_click="ignore"
+                        )
+                    except Exception as sql_error:
+                        st.error(
+                            f"SQL Error: {sql_error}"
+                        )
+            finally:
+                engine.dispose()
+        else:
+            sql_agent_df = analysis_df.copy()
+            # Dataset status
+            if apply_cleaning:
+                st.success(
+                    "Using cleaned dataset."
+                )
+                st.caption(
+                    "Results may include imputed values."
+                )
+            else:
+                st.info(
+                    "Using original dataset."
+                )
+            # Database information
+            c1, c2, c3 = st.columns(3)
+            c1.metric(
+                "Database",
+                "SQLite"
+            )
+            c2.metric(
+                "Rows",
+                len(sql_agent_df)
+            )
+            c3.metric(
+                "Columns",
+                sql_agent_df.shape[1]
+            )
+            st.divider()
+            # Available columns
+            with st.expander(
+                "View Available Columns"
+            ):
+                st.write(
+                    sql_agent_df.columns.tolist()
+                )
+            # Example questions
+            with st.expander(
+                "Example Business Questions"
+            ):
+                st.write(
+                    "1. Calculate total sales and total profit."
+                )
+                st.write(
+                    "2. Compare sales across categories."
+                )
+                st.write(
+                    "3. Which city generates the highest sales?"
+                )
+                st.write(
+                    "4. Find customers with above-average sales."
+                )
+                st.write(
+                    "5. Calculate profit margin by category."
+                )
+                st.write(
+                    "6. Rank customers by sales."
+                )
+                st.write(
+                    "7. Calculate category-wise sales contribution."
+                )
+            st.subheader("Ask a Business Question")
+            sql_question = st.text_area(
+                "Enter your question",
+                placeholder=(
+                    "Calculate total sales, total profit "
+                    "and profit margin for each category."
+                ),
+                height=120,
+                key="natural_language_sql"
+            )
+            # Execute agent
+            if st.button(
+                "Generate and Execute SQL",
+                type="primary"
+            ):
+                if not sql_question.strip():
+                    st.warning(
+                        "Please enter a question."
+                    )
+                else:
+                    try:
+                        with st.spinner(
+                            "Understanding your question "
+                            "and generating SQL..."
+                        ):
+                            response = run_sql_agent(
+                                sql_agent_df,
+                                sql_question
+                            )
+                        result = response["result"]
+                        for warning in response.get(
+                            "warnings", []
+                        ):
+                            st.warning(warning)
+                        st.success(
+                            "SQL query executed successfully!"
+                        )
+                        # Show generated SQL
+                        st.subheader("Generated SQL Query")
+                        st.code(
+                            response["sql"],
+                            language="sql"
+                        )
+                        # Display explanation
+                        st.subheader("Query Explanation")
+                        st.info(
+                            response["explanation"]
+                        )
+                        st.divider()
+                        # Display results
+                        st.subheader("Calculated Results")
+                        r1, r2 = st.columns(2)
+                        r1.metric(
+                            "Rows Displayed",
+                            result.shape[0]
+                        )
+                        r2.metric(
+                            "Columns Returned",
+                            result.shape[1]
+                        )
+                        if response["truncated"]:
+                            st.warning(
+                                "Showing the first 1,000 rows."
+                            )
+                        if result.empty:
+                            st.info(
+                                "No matching records found."
+                            )
+                        else:
+                            st.dataframe(
+                                result,
+                                width="stretch",
+                                hide_index=True
+                            )
+                            # Download query results
+                            st.download_button(
+                                label="Download SQL Results",
+                                data=result.to_csv(
+                                    index=False
+                                ).encode("utf-8-sig"),
+                                file_name="ai_sql_results.csv",
+                                mime="text/csv",
+                                on_click="ignore"
+                            )
+                        # Download generated SQL
+                        st.download_button(
+                            label="Download Generated SQL",
+                            data=response["sql"],
+                            file_name="generated_query.sql",
+                            mime="text/plain",
+                            on_click="ignore"
+                        )
+                    except InsufficientDataError as error:
+                        st.warning(
+                            f"Insufficient Data: {error}"
+                        )
+                        st.info(
+                            "Try asking a question using "
+                            "the available columns."
+                        )
+                        st.write(
+                            "Available Columns",
+                            sql_agent_df.columns.tolist()
+                        )
+                    except Exception as error:
+                        st.error(
+                            f"SQL Agent Error: {error}"
+                        )
+            st.caption(
+                "Review generated SQL before relying "
+                "on the results for business decisions."
+            )
+    elif page=="Report centre":
+        reports(analysis_df,uploaded_file.name,apply_cleaning)
+    elif page=="AI analyst":
+        mode=st.radio("Mode",["Chat with data","AI assistant","Tool inspector"],horizontal=True)
+        if mode=="AI assistant":
+            ai_df = analysis_df.copy()
+            ai_kpis = business_kpis(ai_df)
+            # Dataset information
+            col1, col2, col3 = st.columns(3)
+            col1.metric(
+                "AI Model",
+                MODEL_NAME
+            )
+            col2.metric(
+                "Total Records",
+                len(ai_df)
+            )
+            col3.metric(
+                "Total Features",
+                ai_df.shape[1]
+            )
+            if apply_cleaning:
+                st.success(
+                    "AI is using the cleaned dataset."
+                )
+                st.caption(
+                    "Calculated results may include "
+                    "imputed values."
+                )
+            else:
+                st.info(
+                    "AI is using the original dataset."
+                )
+            st.divider()
+            # Check Ollama connection
+            if st.button("Check AI Connection"):
+                try:
+                    models = get_available_models()
+                    if MODEL_NAME in models:
+                        st.success(
+                            f"{MODEL_NAME} is available."
+                        )
+                    else:
+                        st.warning(
+                            f"Download {MODEL_NAME} first."
+                        )
+                    st.write("Available Models", models)
+                except Exception as error:
+                    st.error(
+                        f"Ollama connection error: {error}"
+                    )
+            st.divider()
+            # AI Report Generation
+            st.subheader("AI-Powered Business Report")
+            st.write(
+                "Generate an automated business analysis "
+                "report using your dataset statistics."
+            )
+            if st.button(
+                "Generate AI Report",
+                type="primary"
+            ):
+                try:
+                    with st.spinner(
+                        "AI is analysing your dataset..."
+                    ):
+                        report = generate_ai_summary(
+                            ai_df,
+                            ai_kpis
+                        )
+                    st.success(
+                        "AI report generated successfully!"
+                    )
+                    st.markdown(report)
+                    st.download_button(
+                        label="Download AI Report",
+                        data=report,
+                        file_name="AI_Business_Report.md",
+                        mime="text/markdown",
+                        on_click="ignore"
+                    )
+                except Exception as error:
+                    st.error(
+                        f"AI Report Error: {error}"
+                    )
+            st.divider()
+            # Ask questions
+            st.subheader("Ask Questions About Your Data")
+            question = st.text_input(
+                "Enter your question",
+                placeholder="What is the total sales?",
+                key="ai_question"
+            )
+            if st.button("Ask AI"):
+                if question.strip():
+                    try:
+                        with st.spinner(
+                            "AI is thinking..."
+                        ):
+                            answer = ask_about_data(
+                                ai_df,
+                                ai_kpis,
+                                question
+                            )
+                        st.markdown("### AI Response")
+                        st.markdown(answer)
+                    except Exception as error:
+                        st.error(
+                            f"AI Response Error: {error}"
+                        )
+                else:
+                    st.warning(
+                        "Please enter a question."
+                    )
+            st.caption(
+                "AI-generated responses should be "
+                "verified against the original data."
+            )
+        elif mode=="Tool inspector":
+            st.write(
+                "Ask a question and let the agent "
+                "select and execute an analytical tool."
+            )
+            agent_df = analysis_df.copy()
+            if apply_cleaning:
+                st.success(
+                    "Agent is using the cleaned dataset."
+                )
+            else:
+                st.info(
+                    "Agent is using the original dataset."
+                )
+            c1, c2, c3 = st.columns(3)
+            c1.metric(
+                "Total Rows",
+                len(agent_df)
+            )
+            c2.metric(
+                "Missing Values",
+                int(agent_df.isnull().sum().sum())
+            )
+            c3.metric(
+                "Duplicate Rows",
+                int(agent_df.duplicated().sum())
+            )
+            st.divider()
+            with st.expander("Example Questions"):
+                st.write(
+                    "1. What is the total sales?"
+                )
+                st.write(
+                    "2. Compare sales by category."
+                )
+                st.write(
+                    "3. Show the top 5 records by sales."
+                )
+                st.write(
+                    "4. Which city generates the most sales?"
+                )
+                st.write(
+                    "5. Find missing values."
+                )
+                st.write(
+                    "6. Find the correlation between "
+                    "sales and profit."
+                )
+            agent_question = st.text_input(
+                "Ask your analytical question",
+                placeholder="Which category generates the highest sales?",
+                key="agent_question"
+            )
+            if st.button(
+                "Run AI Agent",
+                type="primary"
+            ):
+                if not agent_question.strip():
+                    st.warning(
+                        "Please enter a question."
+                    )
+                else:
+                    try:
+                        with st.spinner(
+                            "AI is selecting and executing a tool..."
+                        ):
+                            decision, result = run_agent(
+                                agent_df,
+                                agent_question
+                            )
+                        st.success(
+                            "Agent execution completed."
+                        )
+                        st.subheader("Selected Tool")
+                        st.code(
+                            decision["tool"],
+                            language="text"
+                        )
+                        with st.expander(
+                            "View Tool Parameters"
+                        ):
+                            st.json(decision)
+                        st.subheader(
+                            "Calculated Results"
+                        )
+                        if result.empty:
+                            st.info(
+                                "No matching records found."
+                            )
+                        else:
+                            st.dataframe(
+                                result,
+                                width="stretch",
+                                hide_index=True
+                            )
+                            st.download_button(
+                                label="Download Analysis",
+                                data=result.to_csv(
+                                    index=False
+                                ).encode("utf-8-sig"),
+                                file_name="agent_results.csv",
+                                mime="text/csv",
+                                on_click="ignore"
+                            )
+                    except Exception as error:
+                        st.error(
+                            f"Agent Error: {error}"
+                        )
+        else:
+            chat_df=analysis_df.copy()
+            initialize_memory(chat_df)
+            # Clear memory button
+            if st.button(
+                "Clear Conversation",
+                key="clear_chat_memory"
+            ):
+                clear_memory()
+                st.rerun()
+            st.divider()
+            # Welcome message
+            if not get_history():
+                with st.chat_message("assistant"):
+                    st.markdown(
+                        """
+                        Hello! I am your AI Data Analyst.
+                        You can ask me questions such as:
+                        - Which category generates the highest sales?
+                        - What is the overall profit margin?
+                        - Compare sales across cities.
+                        - Identify top-performing customers.
+                        You can also ask follow-up questions.
+                        """
+                    )
+            # Display previous conversations
+            for index, chat in enumerate(get_history()):
+                # Display user question
+                with st.chat_message("user"):
+                    st.write(
+                        chat["question"]
+                    )
+                # Display assistant response
+                with st.chat_message("assistant"):
+                    selected_agent = chat.get(
+                        "agent_name"
+                    ) or "AI Agent"
+                    st.caption(
+                        f"🤖 {selected_agent}"
+                    )
+                    if (
+                        chat["question"] !=
+                        chat["resolved_question"]
+                    ):
+                        with st.expander(
+                            "Understood Question"
+                        ):
+                            st.write(
+                                chat["resolved_question"]
+                            )
+                    if chat.get("sql"):
+                        with st.expander(
+                            "View Generated SQL"
+                        ):
+                            st.code(
+                                chat["sql"],
+                                language="sql"
+                            )
+                    else:
+                        st.caption(
+                            "Analysis performed using Pandas."
+                        )
+                    for warning in chat["warnings"]:
+                        st.warning(warning)
+                    if chat["truncated"]:
+                        st.warning(
+                            "Only the first 1,000 rows "
+                            "are available."
+                        )
+                    result = chat["result"]
+                    # Display saved chart
+                    saved_chart = chat.get("chart_type")
+                    if saved_chart and not result.empty:
+                        try:
+                            fig = generate_chart(
+                                result,
+                                saved_chart
+                            )
+                            st.plotly_chart(
+                                fig,
+                                width="stretch",
+                                key=f"chat_chart_{index}",
+                                config={
+                                    "displaylogo": False,
+                                    "scrollZoom": True
+                                }
+                            )
+                            # Download interactive chart
+                            st.download_button(
+                                label="Download Interactive Chart",
+                                data=fig.to_html(
+                                    include_plotlyjs=True
+                                ),
+                                file_name=(
+                                    f"chart_{index + 1}.html"
+                                ),
+                                mime="text/html",
+                                key=f"chart_html_{index}",
+                                on_click="ignore"
+                            )
+                        except ValueError as chart_error:
+                            st.warning(str(chart_error))
+                    if result.empty:
+                        st.info(
+                            "No matching records found."
+                        )
+                    else:
+                        st.dataframe(
+                            result,
+                            width="stretch",
+                            hide_index=True
+                        )
+                        st.download_button(
+                            label="Download Results",
+                            data=result.to_csv(
+                                index=False
+                            ).encode("utf-8-sig"),
+                            file_name=(
+                                f"chat_result_{index + 1}.csv"
+                            ),
+                            mime="text/csv",
+                            key=f"chat_download_{index}",
+                            on_click="ignore"
+                        )
+            question = st.chat_input(
+                "Ask a question about your dataset...",
+                key="data_chat_input"
+            )
+            if question:
+                with st.chat_message("user"):
+                    st.write(question)
+                with st.chat_message("assistant"):
+                    try:
+                        # Execute Master Agent
+                        with st.spinner(
+                            "Selecting the appropriate agent..."
+                        ):
+                            response = run_master_agent(
+                                chat_df,
+                                question
+                            )
+                        # Extract agent details
+                        agent_name = response.get(
+                            "agent",
+                            "AI Agent"
+                        )
+                        resolved_question = response.get(
+                            "resolved_question",
+                            question
+                        )
+                        chart_type = response.get(
+                            "chart_type"
+                        )
+                        # Save conversation
+                        save_conversation(
+                            question=question,
+                            resolved_question=resolved_question,
+                            sql=response.get("sql"),
+                            result=response["result"],
+                            warnings=response.get(
+                                "warnings", []
+                            ),
+                            truncated=response.get(
+                                "truncated", False
+                            ),
+                            chart_type=chart_type,
+                            agent_name=agent_name
+                        )
+                        st.rerun()
+                    except ValueError as error:
+                        st.warning(str(error))
+                    except Exception as error:
+                        st.error(
+                            f"Chat Agent Error: {error}"
+                        )
+
+except Exception as exc:
+    st.error(f"Could not display {page}. {exc}")
