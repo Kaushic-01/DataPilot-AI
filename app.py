@@ -5,7 +5,8 @@ from agents.report_agent import (
     generate_excel_report,
     generate_pdf_report
 )
-
+from pathlib import Path
+from io import BytesIO
 from agents.sql_agent import (
     run_sql_agent,
     InsufficientDataError
@@ -88,7 +89,7 @@ import hashlib
 import pandas as pd
 import plotly.express as px
 
-st.set_page_config(page_title="AI Data Analyst", page_icon=":material/analytics:",
+st.set_page_config(page_title="DataPilot AI | Intelligent Analytics", page_icon=":material/analytics:",
                    layout="wide", initial_sidebar_state="expanded")
 st.markdown("""
 <style>
@@ -179,12 +180,61 @@ def reports(data,name,cleaned):
 
 with st.sidebar:
     st.markdown('<div class="kicker">ANALYTICS WORKSPACE</div>',unsafe_allow_html=True)
-    st.title("AI Data Analyst")
+    st.title("DataPilot AI")
+    st.caption("Your Intelligent Data Analytics Workspace")
     page=st.radio("Navigation",PAGES,label_visibility="collapsed")
     st.divider()
     uploaded_file=st.file_uploader("Data source",type=["csv","xlsx"])
     st.caption("CSV or first Excel worksheet")
+    st.divider()
 
+    st.caption("Developed by Kaushic Krishnamurthy")
+
+    st.markdown(
+        "[GitHub Repository](https://github.com/Kaushic-01/DataPilot-AI)"
+    )
+
+
+# Sample dataset configuration
+SAMPLE_PATH = (
+    Path(__file__).resolve().parent
+    / "data"
+    / "dirty_sales.csv"
+)
+
+if "demo_mode" not in st.session_state:
+    st.session_state.demo_mode = False
+
+
+# Prioritise user-uploaded files
+if uploaded_file is not None:
+    st.session_state.demo_mode = False
+
+
+# Load sample dataset
+if st.session_state.demo_mode and uploaded_file is None:
+
+    if SAMPLE_PATH.is_file():
+
+        uploaded_file = BytesIO(
+            SAMPLE_PATH.read_bytes()
+        )
+
+        uploaded_file.name = "dirty_sales.csv"
+
+        st.sidebar.success("Sample dataset active")
+
+        if st.sidebar.button(
+            "Exit Demo Mode",
+            use_container_width=True
+        ):
+            st.session_state.demo_mode = False
+            clear_memory()
+            st.rerun()
+
+    else:
+        st.error("Sample dataset could not be found.")
+        st.session_state.demo_mode = False
 if page=="Settings":
     st.title("Settings")
     st.subheader("AI Model")
@@ -206,13 +256,101 @@ if page=="Settings":
     st.stop()
 
 if uploaded_file is None:
-    st.title("Explore your data")
-    st.info("Upload a CSV or Excel file in the sidebar to begin.")
-    for box,title,desc in zip(st.columns(3),["01   Inspect","02   Analyse","03   Share"],
-        ["Review missing cells and duplicate rows.","Ask a question or compare groups in a chart.","Export an Excel workbook or PDF summary."]):
-        with box.container(border=True):
-            st.subheader(title)
-            st.write(desc)
+
+    st.title("DataPilot AI")
+
+    st.subheader(
+        "Turn your data into business decisions."
+    )
+
+    st.write(
+        "Upload a dataset, clean your data, "
+        "explore interactive dashboards and ask "
+        "business questions using natural language."
+    )
+
+    st.divider()
+
+    left, right = st.columns(2)
+
+    with left:
+
+        with st.container(border=True):
+
+            st.subheader("Explore a Sample Dataset")
+
+            st.write(
+                "Discover DataPilot AI using a sample "
+                "retail sales dataset."
+            )
+
+            st.caption(
+                "Includes sales, profit, customers, "
+                "cities and product categories."
+            )
+
+            if st.button(
+                "Try Sample Dataset",
+                type="primary",
+                use_container_width=True
+            ):
+                st.session_state.demo_mode = True
+                st.rerun()
+
+    with right:
+
+        with st.container(border=True):
+
+            st.subheader("Analyse Your Own Data")
+
+            st.write(
+                "Upload your dataset using the "
+                "Data source section in the sidebar."
+            )
+
+            st.caption("Supported formats: CSV and XLSX")
+
+            st.info("Use the sidebar to upload a file.")
+
+    st.divider()
+
+    st.subheader("Explore the workspace")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        with st.container(border=True):
+            st.markdown("### 01 · Prepare")
+            st.write(
+                "Identify missing values, remove "
+                "duplicates and improve data quality."
+            )
+
+    with col2:
+        with st.container(border=True):
+            st.markdown("### 02 · Analyse")
+            st.write(
+                "Explore KPIs, generate SQL queries "
+                "and ask AI-powered business questions."
+            )
+
+    with col3:
+        with st.container(border=True):
+            st.markdown("### 03 · Report")
+            st.write(
+                "Create interactive charts and "
+                "download Excel and PDF reports."
+            )
+
+    st.divider()
+
+    st.caption(
+        "Privacy notice: AI-powered features may send "
+        "questions and dataset information to an "
+        "external AI provider. Avoid uploading "
+        "confidential or sensitive information."
+    )
+
     st.stop()
 
 try:
@@ -394,6 +532,35 @@ try:
         st.subheader("Business KPIs")
         kpis = business_kpis(analysis_df)
         if kpis:
+            # Validate profit margin coverage
+            if "Profit Margin (%)" in kpis:
+
+                margin_df = analysis_df.copy()
+
+                margin_df.columns = [
+                    str(col).strip().lower().replace(" ", "_")
+                    for col in margin_df.columns
+                ]
+
+                if {"sales", "profit"}.issubset(margin_df.columns):
+
+                    complete_rows = len(
+                        margin_df[["sales", "profit"]].dropna()
+                    )
+
+                    excluded_rows = len(margin_df) - complete_rows
+
+                    if excluded_rows > 0:
+
+                        st.warning(
+                            f"Profit margin is calculated using "
+                            f"{complete_rows:,} of {len(margin_df):,} "
+                            f"transactions. {excluded_rows:,} rows "
+                            "were excluded because sales or profit "
+                            "values are missing. Displayed totals "
+                            "may therefore produce a different margin."
+                        )
+
             kpi_items = list(kpis.items())
             for i in range(0, len(kpi_items), 4):
                 row = kpi_items[i:i + 4]
