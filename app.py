@@ -1,5 +1,5 @@
 import streamlit as st
-
+from tools.dashboard_insights import render_insights
 from agents.master_agent import run_master_agent
 from agents.report_agent import (
     generate_excel_report,
@@ -197,6 +197,8 @@ def dashboard(data):
         else:
             st.success("No missing cells or duplicate rows.")
         st.caption("These checks do not assess whether individual values are correct.")
+            # Automatic Business Insights
+    render_insights(data, fields)
     st.subheader("First five records")
     st.dataframe(data.head(),hide_index=True,width="stretch")
 
