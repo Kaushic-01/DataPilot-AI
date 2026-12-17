@@ -116,6 +116,32 @@ def dashboard(data):
         for box,(key,value) in zip(st.columns(len(row)),row):
             fmt=",.0f" if key in ("Unique Customers","Total Rows","Total Columns","Missing Values","Duplicate Rows") else ",.2f"
             box.metric(key,format(value,fmt)+("%" if "(%)" in key else ""))
+    # Profit margin transparency
+    if "Profit Margin (%)" in fields:
+
+        margin_df = data.rename(
+            columns=lambda col: str(col).strip().lower().replace(" ", "_")
+        )
+
+        if {"sales", "profit"}.issubset(margin_df.columns):
+
+            complete_rows = len(
+                margin_df[["sales", "profit"]].dropna()
+            )
+
+            excluded_rows = len(margin_df) - complete_rows
+
+            if excluded_rows > 0:
+
+                st.warning(
+                    f"Profit margin is calculated using "
+                    f"{complete_rows:,} of {len(margin_df):,} "
+                    f"transactions. {excluded_rows:,} transactions "
+                    "were excluded due to missing sales or profit "
+                    "values. Displayed totals may therefore "
+                    "produce a different margin."
+                )
+
     left,right=st.columns([1.8,1])
     with left, st.container(border=True):
         st.subheader("Measure breakdown")
@@ -130,7 +156,21 @@ def dashboard(data):
             if group is None:
                 fig=px.histogram(data,x=metric,nbins=20)
             else:
-                series=data.groupby(group,observed=True,dropna=False)[metric]
+                chart_data = data.copy()
+
+                chart_data[group] = (
+                    chart_data[group]
+                    .astype("string")
+                    .str.strip()
+                    .replace("", pd.NA)
+                    .fillna("Unknown")
+                )
+
+                series = chart_data.groupby(
+                    group,
+                    observed=True,
+                    dropna=False
+                )[metric]
                 scores={"Total":lambda:series.sum(min_count=1),"Average":series.mean,"Median":series.median}[method]()
                 scores=scores.dropna().nlargest(10).sort_values()
                 fig=px.bar(x=scores.tolist(),y=scores.index.astype(str).tolist(),orientation="h",
