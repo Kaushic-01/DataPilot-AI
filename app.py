@@ -187,10 +187,10 @@ with st.sidebar:
 
 if page=="Settings":
     st.title("Settings")
-    st.subheader("Local model")
+    st.subheader("AI Model")
     st.code(MODEL_NAME)
-    st.caption("To change the model, edit MODEL_NAME in agents/analyst_agent.py.")
-    if st.button("Check Ollama connection"):
+    st.caption("Configure the AI model through environment settings.")
+    if st.button("Check AI Connection"):
         try:
             models=get_available_models()
             st.write(models)
@@ -1089,12 +1089,12 @@ LIMIT 10;"""
                         )
                     else:
                         st.warning(
-                            f"Download {MODEL_NAME} first."
+                            f"{MODEL_NAME} is unavailable. Check your AI provider settings."
                         )
                     st.write("Available Models", models)
                 except Exception as error:
                     st.error(
-                        f"Ollama connection error: {error}"
+                        f"AI provider connection error: {error}"
                     )
             st.divider()
             # AI Report Generation
