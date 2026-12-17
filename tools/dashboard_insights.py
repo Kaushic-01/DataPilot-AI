@@ -1,7 +1,6 @@
 """DataPilot AI dashboard. Call render_insights(data, fields) inside dashboard."""
 import hashlib
 import json
-from turtle import st
 import pandas as pd
 
 
@@ -67,6 +66,8 @@ def observations(data, fields):
     return facts, local
 
 
+from tools.ui_helpers import insight_cards
+
 def render_insights(data, fields):
     import streamlit as st
     from agents.analyst_agent import ask_llm
@@ -83,10 +84,7 @@ def render_insights(data, fields):
     key = hashlib.sha256(payload.encode()).hexdigest()
     with st.container(border=True):
         st.subheader("Business insights")
-        for fact in facts:
-            st.text(fact)
-        if customer:
-            st.text(customer)
+        insight_cards(facts, customer)
         st.caption(f"Generate sends the findings above, including category labels, to "
                    f"{LLM_PROVIDER}. The customer ranking and individual rows are excluded.")
         if st.button("Generate AI Executive Summary", key="dp_generate_summary"):
@@ -116,6 +114,8 @@ def render_insights(data, fields):
                         11. Avoid unsupported causal explanations.
                         12. Use professional Markdown formatting.
                         13. Keep the response under 250 words.
+                        14. Describe the active rows only. Values may be estimated.
+                        15. Suggest checks before investment. Do not assume external benchmarks are unavailable.
 
                         OUTPUT STRUCTURE:
 
@@ -149,4 +149,5 @@ def render_insights(data, fields):
                 st.warning("Summary unavailable. Check the AI connection in Settings.")
         saved = st.session_state.get("dp_summary")
         if saved and saved[0] == key:
-            st.markdown(saved[1])
+            with st.expander("AI executive summary", expanded=True):
+                st.markdown(saved[1])

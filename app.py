@@ -108,6 +108,8 @@ PAGES = ["Dashboard","Data explorer","Data cleaning","Analytics","Visual studio"
          "SQL workspace","AI analyst","Report centre","Settings"]
 state=st.session_state
 
+from tools.ui_helpers import show_table, style_chart
+
 def dashboard(data):
     fields=business_kpis(data)
     cards=list(fields.items()) or list(get_data_overview(data).items())[:4]
@@ -179,7 +181,8 @@ def dashboard(data):
                 st.caption("Up to ten groups, ranked by the selected calculation.")
             fig.update_traces(marker_color="#23ad99")
             fig.update_layout(height=320,margin=dict(l=8,r=16,t=10,b=10))
-            st.plotly_chart(fig,width="stretch")
+            style_chart(fig)
+            st.plotly_chart(fig,theme=None,width="stretch")
         else:
             st.info("No numeric measures found. Explore frequencies in Analytics.")
     with right, st.container(border=True):
@@ -200,7 +203,7 @@ def dashboard(data):
             # Automatic Business Insights
     render_insights(data, fields)
     st.subheader("First five records")
-    st.dataframe(data.head(),hide_index=True,width="stretch")
+    show_table(data.head(),hide_index=True,width="stretch")
 
 
 def reports(data,name,cleaned):
@@ -482,7 +485,7 @@ try:
                 df,
                 cleaned_df
             )
-            st.dataframe(
+            show_table(
                 report,
                 width="stretch",
                 hide_index=True
@@ -504,7 +507,7 @@ try:
             st.divider()
             # Cleaned dataset preview
             st.subheader("Cleaned Dataset")
-            st.dataframe(
+            show_table(
                 cleaned_df.head(50),
                 width="stretch"
             )
@@ -524,7 +527,7 @@ try:
                     mime="text/csv"
                 )
         else:
-            st.dataframe(get_column_info(df),hide_index=True,width="stretch")
+            show_table(get_column_info(df),hide_index=True,width="stretch")
         st.stop()
     if analysis_df.empty:
         st.warning("No rows remain. Change the settings in Data cleaning.")
@@ -538,21 +541,21 @@ try:
         # Dataset preview
         with tab1:
             st.subheader("Dataset Preview")
-            st.dataframe(
+            show_table(
                 df.head(20),
                 width="stretch"
             )
         # Column information
         with tab2:
             st.subheader("Column Analysis")
-            st.dataframe(
+            show_table(
                 get_column_info(df),
                 width="stretch"
             )
         # Statistical summary
         with tab3:
             st.subheader("Descriptive Statistics")
-            st.dataframe(
+            show_table(
                 get_statistics(df).astype(str),
                 width="stretch"
             )
@@ -641,7 +644,7 @@ try:
             if numerical.empty:
                 st.info("No numerical measures found.")
             else:
-                st.dataframe(
+                show_table(
                     numerical,
                     width="stretch"
                 )
@@ -655,7 +658,7 @@ try:
             if categorical.empty:
                 st.info("No categorical values found.")
             else:
-                st.dataframe(
+                show_table(
                     categorical,
                     width="stretch",
                     hide_index=True
@@ -673,7 +676,7 @@ try:
             if outliers.empty:
                 st.info("No numerical data available.")
             else:
-                st.dataframe(
+                show_table(
                     outliers,
                     width="stretch",
                     hide_index=True
@@ -695,7 +698,7 @@ try:
             if skewness.empty:
                 st.info("No numerical data available.")
             else:
-                st.dataframe(
+                show_table(
                     skewness,
                     width="stretch",
                     hide_index=True
@@ -713,7 +716,7 @@ try:
                     "are required."
                 )
             else:
-                st.dataframe(
+                show_table(
                     correlation,
                     width="stretch"
                 )
@@ -943,8 +946,9 @@ try:
                         b=40
                     )
                 )
+                style_chart(fig)
                 st.plotly_chart(
-                    fig,
+                    fig,theme=None,
                     width="stretch",
                     config={
                         "displaylogo": False,
@@ -1003,7 +1007,7 @@ try:
                 # Show schema
                 with st.expander("View Table Schema"):
                     schema = get_table_schema(engine)
-                    st.dataframe(
+                    show_table(
                         schema,
                         width="stretch",
                         hide_index=True
@@ -1011,7 +1015,7 @@ try:
                 # Preview SQL data
                 with st.expander("Preview SQL Table"):
                     preview = preview_table(engine)
-                    st.dataframe(
+                    show_table(
                         preview,
                         width="stretch",
                         hide_index=True
@@ -1060,7 +1064,7 @@ LIMIT 10;"""
                                 "Only the first 1,000 rows "
                                 "are displayed and exported."
                             )
-                        st.dataframe(
+                        show_table(
                             result,
                             width="stretch",
                             hide_index=True
@@ -1211,7 +1215,7 @@ LIMIT 10;"""
                                 "No matching records found."
                             )
                         else:
-                            st.dataframe(
+                            show_table(
                                 result,
                                 width="stretch",
                                 hide_index=True
@@ -1462,7 +1466,7 @@ LIMIT 10;"""
                                 "No matching records found."
                             )
                         else:
-                            st.dataframe(
+                            show_table(
                                 result,
                                 width="stretch",
                                 hide_index=True
@@ -1558,8 +1562,9 @@ LIMIT 10;"""
                                 result,
                                 saved_chart
                             )
+                            style_chart(fig)
                             st.plotly_chart(
-                                fig,
+                                fig,theme=None,
                                 width="stretch",
                                 key=f"chat_chart_{index}",
                                 config={
@@ -1587,7 +1592,7 @@ LIMIT 10;"""
                             "No matching records found."
                         )
                     else:
-                        st.dataframe(
+                        show_table(
                             result,
                             width="stretch",
                             hide_index=True
