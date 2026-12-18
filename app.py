@@ -1,5 +1,7 @@
 import streamlit as st
 from tools.dashboard_insights import render_insights
+from tools.dashboard_filters import render_dashboard_filters
+from tools.business_dashboard import render_business_dashboard
 from agents.master_agent import run_master_agent
 from agents.report_agent import (
     generate_excel_report,
@@ -111,7 +113,21 @@ state=st.session_state
 from tools.ui_helpers import show_table, style_chart
 
 def dashboard(data):
-    fields=business_kpis(data)
+
+    # Interactive dashboard filters
+    data = render_dashboard_filters(data)
+
+    if data.empty:
+
+        st.warning(
+            "No records match the selected filters. "
+            "Change your selections or reset the filters."
+        )
+
+        return
+
+    # Calculate KPIs using filtered data
+    fields = business_kpis(data)
     cards=list(fields.items()) or list(get_data_overview(data).items())[:4]
     for start in range(0,len(cards),5):
         row=cards[start:start+5]
@@ -201,6 +217,10 @@ def dashboard(data):
             st.success("No missing cells or duplicate rows.")
         st.caption("These checks do not assess whether individual values are correct.")
             # Automatic Business Insights
+        # Advanced Business Dashboard
+    render_business_dashboard(data)
+
+    # Automated Business Insights
     render_insights(data, fields)
     st.subheader("First five records")
     show_table(data.head(),hide_index=True,width="stretch")
