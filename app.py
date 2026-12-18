@@ -1,5 +1,6 @@
 import streamlit as st
 from tools.dashboard_insights import render_insights
+from tools.data_quality import render_quality
 from tools.dashboard_filters import render_dashboard_filters
 from tools.business_dashboard import render_business_dashboard
 from agents.master_agent import run_master_agent
@@ -112,7 +113,10 @@ state=st.session_state
 
 from tools.ui_helpers import show_table, style_chart
 
-def dashboard(data):
+def dashboard(data, original, cleaning):
+
+    # Preserve the complete active dataset before filtering
+    active = data
 
     # Interactive dashboard filters
     data = render_dashboard_filters(data)
@@ -201,29 +205,35 @@ def dashboard(data):
             st.plotly_chart(fig,theme=None,width="stretch")
         else:
             st.info("No numeric measures found. Explore frequencies in Analytics.")
+    # Data Quality Intelligence
+        # Data Quality Intelligence
     with right, st.container(border=True):
-        st.subheader("Data quality")
-        missing=int(data.isna().sum().sum())
-        dup=int(data.duplicated().sum())
-        st.caption("Populated cells")
-        st.progress(1-missing/data.size)
-        st.write(f"{data.size-missing:,} of {data.size:,} cells filled")
-        st.divider()
-        st.write(f"**{missing:,}** missing values")
-        st.write(f"**{dup:,}** duplicate rows")
-        if missing or dup:
-            st.warning("Review Data cleaning before using totals.")
-        else:
-            st.success("No missing cells or duplicate rows.")
-        st.caption("These checks do not assess whether individual values are correct.")
-            # Automatic Business Insights
-        # Advanced Business Dashboard
+
+        render_quality(
+            data=data,
+            original=original,
+            active=active,
+            cleaning=cleaning
+        )
+
+    # Advanced Business Dashboard
     render_business_dashboard(data)
 
     # Automated Business Insights
-    render_insights(data, fields)
+    render_insights(
+        data=data,
+        fields=fields,
+        active_count=len(active)
+    )
+
+    # Dataset Preview
     st.subheader("First five records")
-    show_table(data.head(),hide_index=True,width="stretch")
+
+    show_table(
+        data.head(),
+        hide_index=True,
+        width="stretch"
+    )
 
 
 def reports(data,name,cleaned):
@@ -553,7 +563,11 @@ try:
         st.warning("No rows remain. Change the settings in Data cleaning.")
         st.stop()
     if page=="Dashboard":
-        dashboard(analysis_df)
+                dashboard(
+            data=analysis_df,
+            original=df,
+            cleaning=apply_cleaning
+        )
     elif page=="Data explorer":
         df=analysis_df
         overview=get_data_overview(df)
