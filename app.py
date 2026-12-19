@@ -1334,8 +1334,11 @@ LIMIT 10;"""
     elif page=="Report centre":
         reports(analysis_df,uploaded_file.name,apply_cleaning,df)
     elif page=="AI analyst":
-        mode=st.radio("Mode",["Chat with data","AI assistant","Tool inspector"],horizontal=True)
-        if mode=="AI assistant":
+        mode=st.radio("Mode",["Chat with data","AI assistant","Tool inspector","Root cause analysis"],horizontal=True)
+        if mode=="Root cause analysis":
+            from agents.driver_agent import render_drivers
+            render_drivers(analysis_df)
+        elif mode=="AI assistant":
             ai_df = analysis_df.copy()
             ai_kpis = business_kpis(ai_df)
             # Dataset information
@@ -1607,7 +1610,9 @@ LIMIT 10;"""
                             st.write(
                                 chat["resolved_question"]
                             )
-                    if chat.get("sql"):
+                    if selected_agent == "Driver analysis":
+                        st.caption("Local SQL aggregation and Pandas calculations.")
+                    elif chat.get("sql"):
                         with st.expander(
                             "View Generated SQL"
                         ):
@@ -1695,10 +1700,10 @@ LIMIT 10;"""
                         with st.spinner(
                             "Selecting the appropriate agent..."
                         ):
-                            response = run_master_agent(
-                                chat_df,
-                                question
-                            )
+                            from agents.driver_agent import chat_driver
+                            response = chat_driver(chat_df, question)
+                            if response is None:
+                                response = run_master_agent(chat_df, question)
                         # Extract agent details
                         agent_name = response.get(
                             "agent",
