@@ -107,7 +107,7 @@ h1,h2,h3 {letter-spacing:-.025em}
 @media(prefers-color-scheme:dark){.kicker{color:#57d7c0}}
 </style>""",unsafe_allow_html=True)
 
-PAGES = ["Dashboard","Data explorer","Data cleaning","Analytics","Time series","Forecasting","Customer segmentation","Predictive analytics","Anomaly detection","Visual studio",
+PAGES = ["Dashboard","Data explorer","Data profiling","Data cleaning","Analytics","Time series","Forecasting","Customer segmentation","Predictive analytics","Anomaly detection","Visual studio",
          "SQL workspace","AI analyst","Report centre","Settings"]
 state=st.session_state
 
@@ -607,6 +607,9 @@ try:
             original=df,
             cleaning=apply_cleaning
         )
+    elif page=="Data profiling":
+        from agents.profiling import render_profile
+        render_profile(analysis_df, mode)
     elif page=="Data explorer":
         df=analysis_df
         overview=get_data_overview(df)
