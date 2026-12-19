@@ -107,7 +107,7 @@ h1,h2,h3 {letter-spacing:-.025em}
 @media(prefers-color-scheme:dark){.kicker{color:#57d7c0}}
 </style>""",unsafe_allow_html=True)
 
-PAGES = ["Dashboard","Data explorer","Data cleaning","Analytics","Time series","Anomaly detection","Visual studio",
+PAGES = ["Dashboard","Data explorer","Data cleaning","Analytics","Time series","Forecasting","Anomaly detection","Visual studio",
          "SQL workspace","AI analyst","Report centre","Settings"]
 state=st.session_state
 
@@ -645,6 +645,9 @@ try:
                 st.write(
                     overview["Categorical Columns"]
                 )
+    elif page=="Forecasting":
+        from agents.forecasting import render_forecast
+        render_forecast(analysis_df, apply_cleaning)
     elif page=="Time series":
         from agents.time_series import render_series
         render_series(analysis_df, apply_cleaning)
