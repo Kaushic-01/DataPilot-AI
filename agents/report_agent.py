@@ -45,8 +45,23 @@ def prepare_report_data(df):
             "Variable"
         ).reset_index()
 
+    from tools.business_dashboard import prepare, performance
+    business = {}
+    frame = prepare(df)
+    if frame is not None:
+        customer = "customer_id" if "customer_id" in frame else "customer_name"
+        for key, title in (("category", "Category performance"), ("city", "City performance"),
+                           (customer, "Top customers by sales")):
+            if key not in frame:
+                continue
+            table = performance(frame, key)
+            if key == customer:
+                table = table.dropna(subset=["sales"]).head(10)
+            business[title] = table.rename(columns={
+                "Group": key.replace("_", " ").title(), "sales": "Sales",
+                "profit": "Profit", "margin": "Margin (%)", "pairs": "Paired rows"})
     return {
-
+        **business,
         "Dataset Overview": dataset_overview(df),
 
         "Business KPIs": kpi_table,
@@ -69,7 +84,8 @@ def prepare_report_data(df):
 def generate_excel_report(
     df,
     dataset_name="Dataset",
-    cleaned=False
+    cleaned=False,
+    details=None
 ):
 
     output = BytesIO()
@@ -150,6 +166,9 @@ def generate_excel_report(
             ]
         })
 
+        if details:
+            extra = pd.DataFrame(list(details.items()), columns=["Parameter", "Value"])
+            info = pd.concat([info, extra], ignore_index=True)
         all_sheets = {
 
             "Report Information": info,
@@ -193,7 +212,7 @@ def generate_excel_report(
                 0,
                 0,
                 max(len(table.columns) - 1, 3),
-                f"AI Data Analyst - {sheet_name}",
+                f"DataPilot AI - {sheet_name}",
                 title_format
             )
 
@@ -240,6 +259,12 @@ def generate_excel_report(
                         index,
                         width
                     )
+
+            if sheet_name == "Report Information":
+                worksheet.set_column("A:A", 34)
+                worksheet.set_column("B:B", 86, workbook.add_format({"text_wrap": True}))
+                for pos, value in enumerate(table["Value"], 3):
+                    worksheet.set_row(pos, min(405, 18 * (1 + len(str(value)) // 70 + str(value).count("\n"))))
 
             worksheet.freeze_panes(3, 0)
 
@@ -442,7 +467,8 @@ def format_pdf_value(value):
 def generate_pdf_report(
     df,
     dataset_name="Dataset",
-    cleaned=False
+    cleaned=False,
+    details=None
 ):
 
     buffer = BytesIO()
@@ -523,7 +549,7 @@ def generate_pdf_report(
     elements.append(
 
         Paragraph(
-            "AI Data Analyst",
+            "DataPilot AI",
             title_style
         )
     )
@@ -726,6 +752,13 @@ def generate_pdf_report(
                 )
             )
 
+    if details:
+        for key, value in details.items():
+            elements.append(Paragraph(
+                f"<b>{escape(key)}</b> &nbsp; " + escape(str(value)).replace("\n", "<br/>"),
+                styles["Normal"]))
+        elements.append(Spacer(1, 12))
+
     # Section 1
     add_table(
         "1. Dataset Overview",
@@ -738,6 +771,12 @@ def generate_pdf_report(
     )
 
     elements.append(PageBreak())
+
+    for title in ("Category performance", "City performance", "Top customers by sales"):
+        if title in report_data:
+            add_table(title, report_data[title])
+    if "Category performance" in report_data or "City performance" in report_data or "Top customers by sales" in report_data:
+        elements.append(PageBreak())
 
     # Section 2
     add_table(
@@ -861,7 +900,7 @@ def generate_pdf_report(
         canvas.drawString(
             35,
             20,
-            "AI Data Analyst | Automated Report"
+            "DataPilot AI | Automated Report"
         )
 
         canvas.drawRightString(

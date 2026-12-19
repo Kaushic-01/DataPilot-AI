@@ -1,6 +1,5 @@
 """Interactive dashboard filters for DataPilot AI."""
 
-import hashlib
 import pandas as pd
 import streamlit as st
 
@@ -63,158 +62,68 @@ def get_filter_columns(df):
     return candidates
 
 
-# Clear dashboard filters
-def reset_dashboard_filters():
+def clear_selection():
+    state = st.session_state
+    state.dp_selection = {}
+    state.exports = {}
+    state.pop("dp_summary", None)
+    for k in list(state.keys()):
+        if str(k).startswith("dp_filter_"):
+            del state[k]
 
-    for key in list(st.session_state.keys()):
 
-        if str(key).startswith("dp_filter_"):
-            del st.session_state[key]
+def dimension(series):
+    values = series.astype("string").str.strip().replace("", pd.NA)
+    missing = "(Missing)"
+    existing = set(values.dropna())
+    while missing in existing:
+        missing += "*"
+    return values.fillna(missing)
 
 
-# Render interactive filters
-def render_dashboard_filters(df):
-
-    filter_columns = get_filter_columns(df)
-
-    if not filter_columns or df.empty:
+def selected_rows(df, selection):
+    if not selection:
         return df
+    mask = pd.Series(True, index=df.index)
+    for col, choices in selection.items():
+        if col not in df:
+            return df.iloc[:0]
+        mask &= dimension(df[col]).isin(choices)
+    return df.iloc[mask.to_numpy(dtype=bool)]
 
-    source = str(st.session_state.get("source_id", ""))
-    recipe = str(st.session_state.get("recipe", {}))
 
-    signature = hashlib.sha256(
-        (source + recipe).encode()
-    ).hexdigest()[:16]
-
-    if st.session_state.get("dp_dashboard_signature") != signature:
-
-        reset_dashboard_filters()
-
-        st.session_state.dp_dashboard_signature = signature
-
-    filtered = df.copy()
-
+def render_dashboard_filters(df):
+    state = st.session_state
+    cols = get_filter_columns(df)
+    if not cols or df.empty:
+        clear_selection()
+        return df
+    previous = state.get("dp_selection", {})
+    selection = {}
     with st.container(border=True):
-
         header, reset = st.columns([4, 1])
-
-        with header:
-            st.subheader("Dashboard filters")
-
-        with reset:
-            st.button(
-                "Reset filters",
-                key="dp_reset_filters",
-                on_click=reset_dashboard_filters,
-                width="stretch"
-            )
-
-        st.caption(
-            "Select one or more values to update "
-            "dashboard metrics, charts and insights."
-        )
-
-        active_filters = 0
-
-        for start in range(0, len(filter_columns), 4):
-
-            current_columns = filter_columns[start:start + 4]
-
-            boxes = st.columns(4)
-
-            for index, (box, col) in enumerate(
-                zip(boxes, current_columns),
-                start=start
-            ):
-
-                values = (
-                    df[col]
-                    .astype("string")
-                    .str.strip()
-                    .replace("", pd.NA)
-                )
-
-                missing_label = "(Missing)"
-
-                existing = set(values.dropna().tolist())
-
-                while missing_label in existing:
-                    missing_label += "*"
-
-                values = values.fillna(missing_label)
-
-                options = sorted(
-                    values.unique().tolist(),
-                    key=str.casefold
-                )
-
-                with box:
-
-                    selected = st.multiselect(
-                        label(col),
-                        options=options,
-                        default=[],
-                        placeholder="All",
-                        key=f"dp_filter_{signature}_{index}"
-                    )
-
-                if selected:
-
-                    active_filters += 1
-
-                    filtered = filtered.loc[
-                        values.loc[filtered.index].isin(selected)
-                    ] if df.index.is_unique else filtered
-
-        # Handle duplicate dataframe indexes safely
-        if not df.index.is_unique:
-
-            mask = pd.Series(True, index=df.index)
-
-            for index, col in enumerate(filter_columns):
-
-                selected = st.session_state.get(
-                    f"dp_filter_{signature}_{index}", []
-                )
-
-                if selected:
-
-                    values = (
-                        df[col]
-                        .astype("string")
-                        .str.strip()
-                        .replace("", pd.NA)
-                    )
-
-                    missing_label = "(Missing)"
-
-                    existing = set(values.dropna().tolist())
-
-                    while missing_label in existing:
-                        missing_label += "*"
-
-                    mask &= values.fillna(
-                        missing_label
-                    ).isin(selected)
-
-            filtered = df.loc[mask].copy()
-
-        if active_filters:
-
-            percentage = len(filtered) / len(df) * 100
-
-            st.info(
-                f"Showing {len(filtered):,} of {len(df):,} records "
-                f"({percentage:.1f}%) · "
-                f"{active_filters} active "
-                f"{'filter' if active_filters == 1 else 'filters'}"
-            )
-
+        header.subheader("Dashboard filters")
+        reset.button("Reset filters", on_click=clear_selection, width="stretch")
+        st.caption("Selections also carry over to Report centre.")
+        for i, col in enumerate(cols):
+            if i % 4 == 0:
+                boxes = st.columns(4)
+            options = sorted(dimension(df[col]).unique().tolist(), key=str.casefold)
+            key = f"dp_filter_{i}"
+            if key not in state:
+                state[key] = previous.get(col, [])
+            values = boxes[i % 4].multiselect(label(col), options, key=key, placeholder="All")
+            if values:
+                selection[col] = list(values)
+        if previous != selection:
+            state.exports = {}
+            state.pop("dp_summary", None)
+        state.dp_selection = selection
+        filtered = selected_rows(df, selection)
+        count = len(selection)
+        if count:
+            st.info(f"Showing {len(filtered):,} of {len(df):,} records ({len(filtered)/len(df):.1%})"
+                    f" · {count} active filter{'s' if count != 1 else ''}")
         else:
-
-            st.caption(
-                f"Showing all {len(df):,} available records."
-            )
-
+            st.caption(f"Showing all {len(df):,} available records.")
     return filtered

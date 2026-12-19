@@ -1,7 +1,7 @@
 import streamlit as st
 from tools.dashboard_insights import render_insights
 from tools.data_quality import render_quality
-from tools.dashboard_filters import render_dashboard_filters
+from tools.dashboard_filters import render_dashboard_filters, clear_selection, selected_rows
 from tools.business_dashboard import render_business_dashboard
 from agents.master_agent import run_master_agent
 from agents.report_agent import (
@@ -236,10 +236,63 @@ def dashboard(data, original, cleaning):
     )
 
 
-def reports(data,name,cleaned):
-    st.caption("Downloads use the active dataset. The Excel workbook includes all active rows.")
+def reports(data, name, cleaned, original):
+    from tools.data_quality import quality_metrics
+    selection = state.get("dp_selection", {})
+    scope = st.radio("Report scope", ["Dashboard selection", "All active rows"],
+                     horizontal=True, key="dp_report_scope")
+    filtered = scope == "Dashboard selection"
+    chosen = selection if filtered else {}
+    rows = selected_rows(data, chosen)
+    filters = " | ".join(f"{col} = {', '.join(values)}" for col, values in chosen.items())
+    st.text(filters or "No filters applied")
+    st.caption(f"Exporting {len(rows):,} of {len(data):,} active rows. Excel includes the selected records.")
+    if rows.empty:
+        state.exports = {}
+        st.warning("No rows match. Adjust the dashboard filters or select all active rows.")
+        return
+    saved = state.get("dp_summary")
+    summary = ""
+    if saved and (filtered or not selection):
+        if st.checkbox("Include the existing AI summary for these rows", value=False):
+            import re
+            import textwrap
+
+            # Keep the preview and both exports in the same plain-text format.
+            lines = []
+            for line in saved[1].splitlines():
+                line = re.sub(r"^#{1,6}\s+", "", line.strip())
+                line = re.sub(r"\*\*(.+?)\*\*", r"\1", line)
+                line = line.translate(str.maketrans({"‑": "-", "‐": "-", "\u202f": " ", "\xa0": " "}))
+                lines.append(line)
+            summary = "\n".join(lines).strip()
+            with st.expander("Review AI text before export"):
+                st.text(summary)
+    context = (scope, filters, summary, state.source_id, state.recipe.copy())
+    if state.get("dp_export_context") != context:
+        state.exports = {}
+        state.dp_export_context = context
+    tag = "Filtered" if chosen else "Full"
+    details = {"Scope": scope, "Filters": filters or "None",
+               "Selected / active rows": f"{len(rows)} / {len(data)}",
+               "Margin basis": "Only paired sales and profit values contribute to margins.",
+               "Selection score": f"{quality_metrics(rows)[0]['Score']:.2f} / 100",
+               "Score basis": "60% completeness and 40% row uniqueness. Filled values count as present."}
+    if cleaned:
+        details["Full data score before / after"] = (
+            f"{quality_metrics(original)[0]['Score']:.2f} / {quality_metrics(data)[0]['Score']:.2f}")
+    if summary:
+        # Keep long summaries within Excel's maximum row height.
+        number = 0
+        for paragraph in summary.split("\n\n"):
+            lines = [part for line in paragraph.splitlines()
+                     for part in textwrap.wrap(line, width=72)]
+            for start in range(0, len(lines), 10):
+                number += 1
+                title = "AI summary (verify before use)" if number == 1 else f"AI summary (part {number})"
+                details[title] = "\n".join(lines[start:start + 10])
     for area,(label,ext,builder,mime,description) in zip(st.columns(2),[
-        ("Excel workbook","xlsx",generate_excel_report,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Full dataset, statistics and quality checks"),
+        ("Excel workbook","xlsx",generate_excel_report,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Selected records, statistics and quality checks"),
         ("PDF summary","pdf",generate_pdf_report,"application/pdf","Printable overview, KPIs and distribution analysis")
     ]):
         with area,st.container(border=True):
@@ -247,10 +300,10 @@ def reports(data,name,cleaned):
             st.write(description)
             if st.button("Generate "+ext.upper(),key="build_"+ext,type="primary"):
                 with st.spinner("Preparing "+label):
-                    state.exports[ext]=builder(data,name,cleaned)
+                    state.exports[ext] = builder(rows.copy(), name, cleaned, details=details)
             if ext in state.exports:
                 st.download_button("Download "+ext.upper(),state.exports[ext],
-                    file_name="Business_Report."+ext,mime=mime,on_click="ignore")
+                    file_name=f"DataPilot_{tag}.{ext}",mime=mime,on_click="ignore")
 
 
 with st.sidebar:
@@ -440,7 +493,7 @@ try:
     if state.get("source_id")!=source:
         state.source_id=source
         state.recipe=defaults.copy()
-        state.exports={}
+        clear_selection()
         clear_memory()
     st.markdown('<div class="kicker">DATA WORKSPACE</div>',unsafe_allow_html=True)
     st.title(page)
@@ -466,7 +519,7 @@ try:
     opts=state.recipe
     standardize,whitespace,duplicates,missing_rows,numerical_method,categorical_method,apply_cleaning=[opts[k] for k in defaults]
     if state.get("active_recipe")!=opts:
-        state.exports={}
+        clear_selection()
         state.active_recipe=opts.copy()
     cleaned_df=df.copy()
     if apply_cleaning:
@@ -1293,7 +1346,7 @@ LIMIT 10;"""
                 "on the results for business decisions."
             )
     elif page=="Report centre":
-        reports(analysis_df,uploaded_file.name,apply_cleaning)
+        reports(analysis_df,uploaded_file.name,apply_cleaning,df)
     elif page=="AI analyst":
         mode=st.radio("Mode",["Chat with data","AI assistant","Tool inspector"],horizontal=True)
         if mode=="AI assistant":
