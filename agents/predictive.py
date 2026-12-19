@@ -138,7 +138,8 @@ def train(df, target, cols, task):
                    "R²": r2_score(v, pred) if v.nunique() > 1 else np.nan,
                    "Median baseline MAE": mean_absolute_error(v, baseline)}
     test = pd.DataFrame({"Upload row": test_rows, "Actual": v.to_numpy(), "Prediction": pred})
-    return dict(holdout=b.reset_index(drop=True), model=pipe, board=board, test=test, metrics=metrics, cols=cols, nums=nums,
+    bounds = {c: (float(a[c].min()), float(a[c].max())) for c in nums}
+    return dict(bounds=bounds, holdout=b.reset_index(drop=True), model=pipe, board=board, test=test, metrics=metrics, cols=cols, nums=nums,
                 training=len(a), removed=int((~mask).sum()), missing=int((~keep).sum()),
                 known={c: set(a[c].dropna()) for c in cats})
 
@@ -225,6 +226,8 @@ def render_predictive(df, source):
     st.caption("The selected model stays fitted on training rows only. Repeated tuning against this "
                "test set can make the displayed performance optimistic.")
     render_details(result, test, metrics, task, target, positive, threshold)
+    from agents.scenarios import render_scenarios
+    render_scenarios(result, target, positive, threshold, key)
     st.download_button("Download test predictions", export(test), "DataPilot_Test.xlsx")
     st.subheader("Predict new rows")
     st.caption("Use the same predictor names. Extra columns are ignored. Output rows start at 1.")
