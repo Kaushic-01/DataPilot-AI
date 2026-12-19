@@ -111,6 +111,21 @@ PAGES = ["Dashboard","Data explorer","Data profiling","Data cleaning","Analytics
          "SQL workspace","AI analyst","Report centre","Settings"]
 state=st.session_state
 
+
+def reset_workspace():
+    """Discard results tied to the previous source, preserving navigation."""
+    clear_selection()
+    clear_memory()
+    for key in ("source_id", "recipe", "active_recipe", "dataset_fingerprint",
+                "dp_export_context", "dp_fit", "dp_fit_key", "forecast_run",
+                "dp_report_scope", "sql_editor", "natural_language_sql",
+                "ai_question", "agent_question", "data_chat_input"):
+        state.pop(key, None)
+    for key in list(state):
+        if str(key).startswith(("dp_review_", "dp_new_", "dp_scenario_", "dp_base_")):
+            del state[key]
+
+
 from tools.ui_helpers import show_table, style_chart
 
 def dashboard(data, original, cleaning):
@@ -343,12 +358,20 @@ if st.session_state.demo_mode and uploaded_file is None:
             use_container_width=True
         ):
             st.session_state.demo_mode = False
-            clear_memory()
+            reset_workspace()
             st.rerun()
 
     else:
         st.error("Sample dataset could not be found.")
         st.session_state.demo_mode = False
+
+# Settings, the welcome screen and invalid uploads can all stop the run early.
+source = None
+if uploaded_file is not None:
+    source = (uploaded_file.name, hashlib.sha256(uploaded_file.getbuffer()).hexdigest())
+if state.get("source_id") is not None and state.source_id != source:
+    reset_workspace()
+
 if page=="Settings":
     st.title("Settings")
     st.subheader("AI Model")
@@ -473,7 +496,6 @@ try:
     if df.empty:
         st.warning("This file has no data rows.")
         st.stop()
-    source=(uploaded_file.name,hashlib.sha256(uploaded_file.getbuffer()).hexdigest())
     defaults=dict(standardize=False,whitespace=False,duplicates=False,missing_rows=False,
                   numerical_method="None",categorical_method="None",apply=False)
     if state.get("source_id")!=source:
