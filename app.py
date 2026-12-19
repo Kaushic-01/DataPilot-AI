@@ -107,7 +107,7 @@ h1,h2,h3 {letter-spacing:-.025em}
 @media(prefers-color-scheme:dark){.kicker{color:#57d7c0}}
 </style>""",unsafe_allow_html=True)
 
-PAGES = ["Dashboard","Data explorer","Data cleaning","Analytics","Visual studio",
+PAGES = ["Dashboard","Data explorer","Data cleaning","Analytics","Anomaly detection","Visual studio",
          "SQL workspace","AI analyst","Report centre","Settings"]
 state=st.session_state
 
@@ -645,6 +645,9 @@ try:
                 st.write(
                     overview["Categorical Columns"]
                 )
+    elif page=="Anomaly detection":
+        from agents.anomaly_agent import render_anomalies
+        render_anomalies(analysis_df, apply_cleaning)
     elif page=="Analytics":
         # Business KPIs
         st.subheader("Business KPIs")
