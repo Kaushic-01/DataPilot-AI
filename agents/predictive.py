@@ -241,8 +241,8 @@ def render_predictive(df, source):
                 from agents.evaluation import probabilities
                 x = prepare(frame, result["cols"], result["nums"])
                 out = probabilities(result["model"], x, out, positive, threshold)
-        except Exception as exc:
-            st.warning(f"Cannot score this file. {exc}")
+        except Exception:
+            st.warning("Cannot score this file. Check predictor names, data types and file format.")
             return
         if unknown:
             st.warning("Unseen categories ignored by the encoder in " + ", ".join(map(str, unknown)))

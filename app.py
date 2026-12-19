@@ -89,6 +89,7 @@ from tools.data_loader import (
 )
 
 import hashlib
+from agents.llm_provider import LLM_PROVIDER
 import pandas as pd
 import plotly.express as px
 
@@ -315,6 +316,11 @@ with st.sidebar:
     st.divider()
     uploaded_file=st.file_uploader("Data source",type=["csv","xlsx"])
     st.caption("CSV or first Excel worksheet")
+    if LLM_PROVIDER == "groq":
+        st.caption("AI uses Groq (cloud). AI requests may include questions, column names, "
+                   "values and summaries. Remove sensitive data before using AI.")
+    else:
+        st.caption("AI uses Ollama. Check the configured server before sharing sensitive data.")
     st.divider()
 
     st.caption("Developed by Kaushic Krishnamurthy")
@@ -385,8 +391,8 @@ if page=="Settings":
                 st.success("Configured model is available.")
             else:
                 st.warning("Configured model was not found.")
-        except Exception as exc:
-            st.error(str(exc))
+        except Exception:
+            st.error("Connection failed. Check the AI provider settings and credentials.")
     if st.button("Clear chat history"):
         clear_memory()
         st.success("History cleared.")
@@ -1078,9 +1084,9 @@ try:
                     file_name="interactive_chart.html",
                     mime="text/html"
                 )
-        except Exception as chart_error:
+        except Exception:
             st.error(
-                f"Unable to generate chart: {chart_error}"
+                "Could not generate the chart. Check the selected columns and types."
             )
     elif page=="SQL workspace":
         mode=st.radio("Query method",["SQL editor","Ask in English"],horizontal=True)
@@ -1192,9 +1198,9 @@ LIMIT 10;"""
                             mime="text/csv",
                             on_click="ignore"
                         )
-                    except Exception as sql_error:
+                    except Exception:
                         st.error(
-                            f"SQL Error: {sql_error}"
+                            "Query failed. Check the SQL syntax and column names."
                         )
             finally:
                 engine.dispose()
@@ -1351,9 +1357,9 @@ LIMIT 10;"""
                             mime="text/plain",
                             on_click="ignore"
                         )
-                    except InsufficientDataError as error:
+                    except InsufficientDataError:
                         st.warning(
-                            f"Insufficient Data: {error}"
+                            "Insufficient data for this question."
                         )
                         st.info(
                             "Try asking a question using "
@@ -1363,9 +1369,9 @@ LIMIT 10;"""
                             "Available Columns",
                             sql_agent_df.columns.tolist()
                         )
-                    except Exception as error:
+                    except Exception:
                         st.error(
-                            f"SQL Agent Error: {error}"
+                            "Could not generate or run SQL. Check the question and provider settings."
                         )
             st.caption(
                 "Review generated SQL before relying "
@@ -1421,9 +1427,9 @@ LIMIT 10;"""
                             f"{MODEL_NAME} is unavailable. Check your AI provider settings."
                         )
                     st.write("Available Models", models)
-                except Exception as error:
+                except Exception:
                     st.error(
-                        f"AI provider connection error: {error}"
+                        "Connection failed. Check the AI provider settings and credentials."
                     )
             st.divider()
             # AI Report Generation
@@ -1455,9 +1461,9 @@ LIMIT 10;"""
                         mime="text/markdown",
                         on_click="ignore"
                     )
-                except Exception as error:
+                except Exception:
                     st.error(
-                        f"AI Report Error: {error}"
+                        "Could not generate the AI report. Check provider settings and retry."
                     )
             st.divider()
             # Ask questions
@@ -1480,9 +1486,9 @@ LIMIT 10;"""
                             )
                         st.markdown("### AI Response")
                         st.markdown(answer)
-                    except Exception as error:
+                    except Exception:
                         st.error(
-                            f"AI Response Error: {error}"
+                            "Could not retrieve an AI response. Try again."
                         )
                 else:
                     st.warning(
@@ -1596,9 +1602,9 @@ LIMIT 10;"""
                                 mime="text/csv",
                                 on_click="ignore"
                             )
-                    except Exception as error:
+                    except Exception:
                         st.error(
-                            f"Agent Error: {error}"
+                            "Analysis failed. Review the question and try again."
                         )
         else:
             chat_df=analysis_df.copy()
@@ -1703,8 +1709,8 @@ LIMIT 10;"""
                                 key=f"chart_html_{index}",
                                 on_click="ignore"
                             )
-                        except ValueError as chart_error:
-                            st.warning(str(chart_error))
+                        except ValueError:
+                            st.warning("Check the chart settings and column types.")
                     if result.empty:
                         st.info(
                             "No matching records found."
@@ -1772,12 +1778,12 @@ LIMIT 10;"""
                             agent_name=agent_name
                         )
                         st.rerun()
-                    except ValueError as error:
-                        st.warning(str(error))
-                    except Exception as error:
+                    except ValueError:
+                        st.warning("Check your question and the available columns.")
+                    except Exception:
                         st.error(
-                            f"Chat Agent Error: {error}"
+                            "Chat failed. Check provider settings and retry."
                         )
 
-except Exception as exc:
-    st.error(f"Could not display {page}. {exc}")
+except Exception:
+    st.error(f"Could not display {page}. Check the file format and selected columns.")
