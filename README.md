@@ -1,5 +1,7 @@
 # DataPilot AI
 
+[![DataPilot CI](https://github.com/Kaushic-01/DataPilot-AI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kaushic-01/DataPilot-AI/actions/workflows/ci.yml)
+
 ### Conversational Data Analytics Agent
 
 DataPilot AI is an interactive analytics application that enables
@@ -284,3 +286,18 @@ for demonstration purposes.
 M.Sc. Mathematics | Data Science and Analytics
 
 GitHub: https://github.com/Kaushic-01
+
+## Automated tests
+
+Run these commands from the project root in a virtual environment. GitHub Actions uses Python 3.12.
+
+```sh
+python -m pip install -r requirements.txt -r requirements-test.txt
+python -m pytest -q tests
+```
+
+The suite checks cleaning, quality scores, KPIs, statistics, dashboard filtering,
+SQL validation and execution, and Excel and PDF exports. SQL tests use an
+in-memory SQLite database and mock model responses. No API keys or running
+model server are needed. The workflow runs on pushes and pull requests and can
+also be started manually from Actions. Deployment remains separate.
