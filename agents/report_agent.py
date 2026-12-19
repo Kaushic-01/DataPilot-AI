@@ -1,3 +1,4 @@
+from agents.report_layout import excel_front, pdf_front
 import pandas as pd
 
 from io import BytesIO
@@ -108,6 +109,9 @@ def generate_excel_report(
     ) as writer:
 
         workbook = writer.book
+        details = dict(details or {})
+        summary = details.pop("AI summary", "")
+        excel_front(workbook, df, report_data, dataset_name, cleaned, details, summary)
 
         # Title format
         title_format = workbook.add_format({
@@ -487,21 +491,6 @@ def generate_pdf_report(
 
     styles = getSampleStyleSheet()
 
-    title_style = ParagraphStyle(
-
-        "ReportTitle",
-
-        parent=styles["Title"],
-
-        fontSize=24,
-
-        leading=30,
-
-        textColor=colors.HexColor("#17365D"),
-
-        spaceAfter=18
-    )
-
     heading_style = ParagraphStyle(
 
         "ReportHeading",
@@ -512,9 +501,9 @@ def generate_pdf_report(
 
         textColor=colors.HexColor("#007F86"),
 
-        spaceBefore=12,
+        spaceBefore=6,
 
-        spaceAfter=10
+        spaceAfter=5
     )
 
     cell_style = ParagraphStyle(
@@ -541,68 +530,10 @@ def generate_pdf_report(
         textColor=colors.white
     )
 
-    elements = []
-
     report_data = prepare_report_data(df)
-
-    # Report title
-    elements.append(
-
-        Paragraph(
-            "DataPilot AI",
-            title_style
-        )
-    )
-
-    elements.append(
-
-        Paragraph(
-            "Automated Business Analysis Report",
-            heading_style
-        )
-    )
-
-    elements.append(
-
-        Paragraph(
-            f"Dataset: {escape(str(dataset_name))}",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-
-        Paragraph(
-            "Generated on: "
-            + datetime.now().strftime(
-                "%d-%m-%Y %H:%M"
-            ),
-            styles["Normal"]
-        )
-    )
-
-    status = "Cleaned" if cleaned else "Original"
-
-    elements.append(
-
-        Paragraph(
-            f"Dataset status: {status}",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(Spacer(1, 15))
-
-    if cleaned:
-
-        elements.append(
-
-            Paragraph(
-                "Results may include imputed values "
-                "from the selected cleaning operations.",
-                styles["Italic"]
-            )
-        )
+    details = dict(details or {})
+    summary = details.pop("AI summary", "")
+    elements = pdf_front(df, report_data, dataset_name, cleaned, details, summary)
 
     # Nested function for tables
     def add_table(title, table):
@@ -726,21 +657,21 @@ def generate_pdf_report(
                         "TOPPADDING",
                         (0, 0),
                         (-1, -1),
-                        6
+                        3
                     ),
 
                     (
                         "BOTTOMPADDING",
                         (0, 0),
                         (-1, -1),
-                        6
+                        3
                     )
                 ])
             )
 
             elements.append(pdf_table)
 
-            elements.append(Spacer(1, 12))
+            elements.append(Spacer(1, 6))
 
         if len(table) > 20:
 
@@ -752,23 +683,11 @@ def generate_pdf_report(
                 )
             )
 
-    if details:
-        for key, value in details.items():
-            elements.append(Paragraph(
-                f"<b>{escape(key)}</b> &nbsp; " + escape(str(value)).replace("\n", "<br/>"),
-                styles["Normal"]))
-        elements.append(Spacer(1, 12))
-
-    # Section 1
-    add_table(
-        "1. Dataset Overview",
-        report_data["Dataset Overview"]
-    )
-
-    add_table(
-        "2. Business KPIs",
-        report_data["Business KPIs"]
-    )
+    from reportlab.platypus import KeepTogether
+    for title, key in (("1. Dataset Overview", "Dataset Overview"), ("2. Business KPIs", "Business KPIs")):
+        start = len(elements)
+        add_table(title, report_data[key])
+        elements[start:] = [KeepTogether(elements[start:])]
 
     elements.append(PageBreak())
 

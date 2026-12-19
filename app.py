@@ -255,19 +255,13 @@ def reports(data, name, cleaned, original):
     summary = ""
     if saved and (filtered or not selection):
         if st.checkbox("Include the existing AI summary for these rows", value=False):
-            import re
-            import textwrap
-
-            # Keep the preview and both exports in the same plain-text format.
-            lines = []
-            for line in saved[1].splitlines():
-                line = re.sub(r"^#{1,6}\s+", "", line.strip())
-                line = re.sub(r"\*\*(.+?)\*\*", r"\1", line)
-                line = line.translate(str.maketrans({"‑": "-", "‐": "-", "\u202f": " ", "\xa0": " "}))
-                lines.append(line)
-            summary = "\n".join(lines).strip()
-            with st.expander("Review AI text before export"):
-                st.text(summary)
+            from agents.report_layout import review_text
+            import hashlib
+            draft = review_text(saved[1])
+            token = hashlib.sha256(repr((saved, chosen, state.source_id, state.recipe)).encode()).hexdigest()
+            summary = st.text_area("Review and edit the AI draft before export", draft,
+                                   height=240, key="dp_review_" + token).strip()
+            st.caption("Check recommendations and estimates. Only the text above will be included.")
     context = (scope, filters, summary, state.source_id, state.recipe.copy())
     if state.get("dp_export_context") != context:
         state.exports = {}
@@ -282,15 +276,7 @@ def reports(data, name, cleaned, original):
         details["Full data score before / after"] = (
             f"{quality_metrics(original)[0]['Score']:.2f} / {quality_metrics(data)[0]['Score']:.2f}")
     if summary:
-        # Keep long summaries within Excel's maximum row height.
-        number = 0
-        for paragraph in summary.split("\n\n"):
-            lines = [part for line in paragraph.splitlines()
-                     for part in textwrap.wrap(line, width=72)]
-            for start in range(0, len(lines), 10):
-                number += 1
-                title = "AI summary (verify before use)" if number == 1 else f"AI summary (part {number})"
-                details[title] = "\n".join(lines[start:start + 10])
+        details["AI summary"] = summary
     for area,(label,ext,builder,mime,description) in zip(st.columns(2),[
         ("Excel workbook","xlsx",generate_excel_report,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Selected records, statistics and quality checks"),
         ("PDF summary","pdf",generate_pdf_report,"application/pdf","Printable overview, KPIs and distribution analysis")
