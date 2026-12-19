@@ -27,7 +27,7 @@ def test_exit_demo_from_settings():
     app.session_state["exports"] = {"old": b"data"}
     next(b for b in app.sidebar.button if b.label == "Exit Demo Mode").click().run()
     assert not app.exception
-    assert not [k for k in (*keys, "source_id", "recipe") if k in app.session_state]
+    assert not [k for k in (*keys, "dp_parsed", "source_id", "recipe") if k in app.session_state]
     assert not app.session_state["exports"]
 
 
@@ -47,3 +47,4 @@ def test_replace_and_remove_upload():
     app.file_uploader[0].clear().run()
     assert not app.exception and "source_id" not in app.session_state
     assert "dp_fit" not in app.session_state
+    assert "dp_parsed" not in app.session_state

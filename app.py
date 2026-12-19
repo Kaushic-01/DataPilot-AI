@@ -81,6 +81,7 @@ from tools.data_cleaning import (
     cleaning_report
 )
 
+from tools.session_data import read_upload
 from tools.data_loader import (
     load_data,
     get_data_overview,
@@ -117,7 +118,7 @@ def reset_workspace():
     """Discard results tied to the previous source, preserving navigation."""
     clear_selection()
     clear_memory()
-    for key in ("source_id", "recipe", "active_recipe", "dataset_fingerprint",
+    for key in ("source_id", "dp_parsed", "recipe", "active_recipe", "dataset_fingerprint",
                 "dp_export_context", "dp_fit", "dp_fit_key", "forecast_run",
                 "dp_report_scope", "sql_editor", "natural_language_sql",
                 "ai_question", "agent_question", "data_chat_input"):
@@ -497,8 +498,7 @@ if uploaded_file is None:
     st.stop()
 
 try:
-    uploaded_file.seek(0)
-    df=load_data(uploaded_file)
+    df = read_upload(state, source, uploaded_file, load_data)
     if df.empty:
         st.warning("This file has no data rows.")
         st.stop()
