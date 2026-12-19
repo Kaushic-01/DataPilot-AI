@@ -138,7 +138,7 @@ def train(df, target, cols, task):
                    "R²": r2_score(v, pred) if v.nunique() > 1 else np.nan,
                    "Median baseline MAE": mean_absolute_error(v, baseline)}
     test = pd.DataFrame({"Upload row": test_rows, "Actual": v.to_numpy(), "Prediction": pred})
-    return dict(model=pipe, board=board, test=test, metrics=metrics, cols=cols, nums=nums,
+    return dict(holdout=b.reset_index(drop=True), model=pipe, board=board, test=test, metrics=metrics, cols=cols, nums=nums,
                 training=len(a), removed=int((~mask).sum()), missing=int((~keep).sum()),
                 known={c: set(a[c].dropna()) for c in cats})
 
@@ -204,8 +204,11 @@ def render_predictive(df, source):
                f"{result['missing']} missing labels · {result['removed']} repeated examples removed")
     st.caption("Highest mean macro F1 wins." if task == CLASS else "Lowest mean absolute error wins.")
     st.dataframe(board, hide_index=True)
+    from agents.evaluation import decision, enrich, render_details
+    positive, threshold = decision(result, task, key)
+    test, metrics = enrich(result, positive, threshold)
     st.subheader("Held-out performance")
-    for box, (label, value) in zip(st.columns(len(result["metrics"])), result["metrics"].items()):
+    for box, (label, value) in zip(st.columns(len(metrics)), metrics.items()):
         box.metric(label, f"{value:,.3f}" if np.isfinite(value) else "N/A")
     if task == CLASS:
         labels = result["model"].classes_.tolist()
@@ -221,6 +224,7 @@ def render_predictive(df, source):
     st.plotly_chart(fig)
     st.caption("The selected model stays fitted on training rows only. Repeated tuning against this "
                "test set can make the displayed performance optimistic.")
+    render_details(result, test, metrics, task, target, positive, threshold)
     st.download_button("Download test predictions", export(test), "DataPilot_Test.xlsx")
     st.subheader("Predict new rows")
     st.caption("Use the same predictor names. Extra columns are ignored. Output rows start at 1.")
@@ -228,7 +232,12 @@ def render_predictive(df, source):
     if file is not None:
         try:
             reader = pd.read_csv if file.name.lower().endswith(".csv") else pd.read_excel
-            out, unknown = predict(result, reader(BytesIO(file.getvalue())))
+            frame = reader(BytesIO(file.getvalue()))
+            out, unknown = predict(result, frame)
+            if task == CLASS:
+                from agents.evaluation import probabilities
+                x = prepare(frame, result["cols"], result["nums"])
+                out = probabilities(result["model"], x, out, positive, threshold)
         except Exception as exc:
             st.warning(f"Cannot score this file. {exc}")
             return
