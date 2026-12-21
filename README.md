@@ -2,302 +2,99 @@
 
 [![DataPilot CI](https://github.com/Kaushic-01/DataPilot-AI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kaushic-01/DataPilot-AI/actions/workflows/ci.yml)
 
-### Conversational Data Analytics Agent
+**An interactive analytics workspace for CSV and Excel data.** Investigate data quality, explore business metrics, compare predictive models and export reports. Optional AI tools translate questions into SQL and help interpret results.
 
-DataPilot AI is an interactive analytics application that enables
-users to explore datasets, perform statistical analysis, generate
-SQL queries, create visualisations and export business reports
-through a conversational interface.
+[Run locally](#run-locally) · [Sample analysis](#why-did-sales-change) · [Model evaluation](#how-the-models-are-evaluated) · [Deployment guide](DEPLOYMENT.md)
 
-The application combines large language models with deterministic
-Python calculations and SQL execution.
+## Why did sales change?
 
-## Business Problem
+The [sample retail file](data/dirty_sales.csv) contains two duplicate rows and two missing sales values. Comparing only the initial and final totals hides two much larger changes.
 
-Business users frequently depend on technical teams to clean
-datasets, calculate performance metrics, write SQL queries and
-prepare analytical reports.
+| Cleaning step | Rows | Missing sales | Total sales | Change |
+|---|---:|---:|---:|---:|
+| Original file | 13 | 2 | 320,000 | — |
+| Remove exact duplicates | 11 | 2 | 260,000 | −60,000 |
+| Fill missing sales with the median | 11 | 0 | 316,000 | +56,000 |
 
-DataPilot AI explores how these workflows can be simplified
-through natural language interaction and automated analytical tools.
+The repeated rows contribute 45,000 and 15,000. After removing them, the median of the nine observed sales values is 28,000. The final total includes **56,000 in estimated sales**. For a financial report, verify the missing amounts against source records before treating them as revenue.
 
-## Key Features
+### Reproduce the analysis
 
-### 1. Data Ingestion
+1. Click **Try Sample Dataset**. Open **Overview & data → Data profiling** and inspect the missing values and duplicates.
+2. Open **Data cleaning**. Enable **Standardize column names**, **Remove duplicate rows** and **Use cleaned data**. Leave missing-value methods at **None** and click **Save changes**.
+3. Check **Total Sales** on **Dashboard**. Return to **Data cleaning**, select **Median** for numeric missing values and save again.
+4. Compare the dashboard totals. Open **Reports & settings → Report centre** to export the results. Record the imputation choice alongside the report.
 
-- CSV and Excel file support
-- Automatic schema detection
-- Dataset profiling
-- Numerical and categorical column identification
+The sample is designed for cleaning and reporting. Use a longer monthly history for forecasting or a larger labelled dataset for predictive modelling.
 
-### 2. Automated Data Cleaning
+## Explore the workspace
 
-- Duplicate removal
-- Missing value treatment
-- Mean and median imputation
-- Categorical mode imputation
-- Column name standardisation
-- Whitespace removal
-- Before-and-after cleaning reports
-
-### 3. Exploratory Data Analysis
-
-- Descriptive statistics
-- IQR-based outlier detection
-- Skewness and kurtosis
-- Pearson correlation analysis
-- Business KPI calculations
-- Automated statistical observations
-
-### 4. Interactive Visualisations
-
-- Bar charts
-- Line charts
-- Pie and donut charts
-- Histograms
-- Scatter plots
-- Box plots
-- Correlation heatmaps
-- Treemaps
-- Area charts
-
-### 5. Natural Language to SQL
-
-- Dynamic database schema extraction
-- Natural language query generation
-- SQLite execution
-- Aggregations and subqueries
-- Common Table Expressions
-- Window functions
-- Restricted read-only query execution
-- Automatic correction of selected SQL errors
-
-### 6. AI Agent Orchestration
-
-- Intent detection
-- Analytical tool selection
-- Parameter validation
-- Statistical analysis routing
-- Visualisation routing
-- SQL query generation
-
-### 7. Conversational Memory
-
-- Multi-turn conversations
-- Context-aware follow-up questions
-- Previous result reuse
-- Dataset fingerprinting
-- Session-based conversation history
-
-### 8. Automated Reporting
-
-- Downloadable PDF reports
-- Formatted Excel workbooks
-- Business KPI summaries
-- Data quality assessments
-- Statistical analysis
-- Embedded visualisations
-
-## Technology Stack
-
-| Category | Technology |
+| Workspace | What you can do |
 |---|---|
-| Programming | Python |
-| Frontend | Streamlit |
-| Data Processing | Pandas, NumPy |
-| Database | SQLite, SQLAlchemy |
-| Visualisation | Plotly, Matplotlib, Seaborn |
-| Local LLM | Ollama |
-| AI Integration | Python-based agent orchestration |
-| PDF Reporting | ReportLab |
-| Excel Reporting | XlsxWriter, OpenPyXL |
-| Version Control | Git, GitHub |
+| Overview & data | Inspect rows, profile distributions, check correlations, save cleaning choices and filter dashboard KPIs. |
+| Analysis & charts | Investigate margin changes, build Plotly charts, compare growth over time and flag anomalies using IQR, Z-scores or Isolation Forest. |
+| Models | Forecast monthly values, segment customers by purchasing behaviour and score new observations with a trained classifier or regressor. |
+| SQL & AI | Write SQL, ask questions in plain language and inspect generated queries alongside their results. |
+| Reports & settings | Export Excel and PDF reports, check model availability and clear chat history. |
 
-## System Architecture
+## How the models are evaluated
 
-```mermaid
-flowchart TD
-    A[User] --> B[Streamlit Interface]
-    B --> C[Master Agent]
-    C --> D[Conversation Memory]
-    C --> E[Data Quality Tools]
-    C --> F[Statistical Tools]
-    C --> G[SQL Agent]
-    C --> H[Chart Agent]
-    G --> I[SQLite Database]
-    C --> J[Ollama LLM]
-    E --> K[Analytical Results]
-    F --> K
-    I --> K
-    H --> K
-    K --> B
-    B --> L[PDF and Excel Reports]
-```
+| Task | Selection method | What to inspect |
+|---|---|---|
+| [Forecasting](agents/forecasting.py) | Compare forecasts from historical cutoffs using mean absolute error (MAE). | Compare the winner with naïve baselines. Error bands reflect historical validation errors and cannot guarantee future coverage. |
+| [Customer segmentation](agents/segmentation.py) | Standardise recency, frequency and monetary value, then compare K-Means cluster counts by silhouette score. | Compare segment sizes and spending profiles. Cluster numbers carry no ranking. |
+| [Classification](agents/predictive.py) | Rank models by mean cross-validation macro F1. | Compare held-out F1 with the majority baseline. Inspect precision, recall, confusion matrix and threshold trade-offs. |
+| [Regression](agents/predictive.py) | Rank models by mean cross-validation MAE. | Compare held-out MAE with the median baseline. Check residuals and the largest errors. |
 
-## Project Structure
+Predictive analytics uses the original upload. It fits preprocessing within training folds and reserves test rows for evaluation. Random splits assume independent observations. Exclude identifiers, outcome proxies and fields unavailable at prediction time. Repeated threshold tuning on test data can make estimates optimistic.
 
-| File or Directory | Purpose |
-|---|---|
-| app.py | Main Streamlit application |
-| agents/analyst_agent.py | LLM communication |
-| agents/agent_tools.py | Analytical operations |
-| agents/chart_agent.py | Chart generation |
-| agents/master_agent.py | Central orchestration |
-| agents/memory.py | Conversational memory |
-| agents/report_agent.py | PDF and Excel generation |
-| agents/sql_agent.py | Natural language to SQL |
-| agents/tool_router.py | Tool selection and validation |
-| database/db_connection.py | Database management |
-| tools/data_loader.py | Dataset ingestion |
-| tools/data_cleaning.py | Data preprocessing |
-| tools/data_analysis.py | Statistical analysis |
-| tools/visualization.py | Interactive charts |
-| data/dirty_sales.csv | Sample dataset |
-| requirements.txt | Project dependencies |
+[Permutation importance](agents/evaluation.py) measures how much performance changes when a feature is shuffled. [What-if scenarios](agents/scenarios.py) compare predictions from a fixed model after editing inputs. Neither establishes causation.
 
-## Local Installation
+## Run locally
 
-### 1. Clone the repository
+Use Python 3.12 to match GitHub Actions. From PowerShell, run the following commands.
 
-```bash
+```powershell
 git clone https://github.com/Kaushic-01/DataPilot-AI.git
-cd DataPilot-AI
-```
-
-### 2. Create a virtual environment
-
-```powershell
-python -m venv .venv
-```
-
-### 3. Activate the environment
-
-```powershell
+Set-Location DataPilot-AI
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-### 4. Install dependencies
-
-```powershell
 python -m pip install -r requirements.txt
-```
-
-### 5. Install Ollama
-
-Download Ollama from:
-
-https://ollama.com/download
-
-Download the model configured in agents/analyst_agent.py.
-
-For example:
-
-```powershell
-ollama pull qwen2.5:7b
-```
-
-Verify the available models.
-
-```powershell
-ollama list
-```
-
-### 6. Run the application
-
-```powershell
 python -m streamlit run app.py
 ```
 
-Open the local URL displayed in the terminal.
+On macOS or Linux, create the environment with `python3.12 -m venv .venv` and activate it with `source .venv/bin/activate`. Open [localhost:8501](http://localhost:8501). The sample walkthrough needs no AI credentials. For Excel uploads, DataPilot reads the first worksheet.
 
-## Example Business Questions
+### Optional AI setup
 
-- Which category generates the highest total sales?
-- What is the overall profit margin?
-- Identify missing values and duplicate records.
-- Calculate total sales by city.
-- Compare profit margins across categories.
-- Detect potential outliers.
-- Generate a bar chart comparing category-wise sales.
-- Convert the previous result into a pie chart.
-- Rank customers by total sales.
+Choose one provider and restart Streamlit after configuration. Check availability under **Reports & settings → Settings**.
 
-## Sample Dataset Validation
+- **Ollama** is the default. Install [Ollama](https://ollama.com/), run `ollama pull qwen2.5:3b` and ensure the service is running on `127.0.0.1:11434`.
+- **Groq** uses a cloud model. For local development, put the following entries in a private `.env` file at the repository root. Replace the placeholder with your own key.
 
-The included synthetic sales dataset demonstrates common
-data quality issues and analytical workflows.
+```dotenv
+LLM_PROVIDER=groq
+GROQ_MODEL=openai/gpt-oss-120b
+GROQ_API_KEY=replace_with_your_key
+```
 
-| Metric | Original | Cleaned |
-|---|---:|---:|
-| Records | 13 | 11 |
-| Columns | 6 | 6 |
-| Missing Values | 7 | 0 |
-| Duplicate Records | 2 | 0 |
+Keep credentials out of Git. Cloud requests may include questions, column names, values and summaries. Remove sensitive information before using AI. Review generated SQL and verify answers against the source data. For hosted secrets and access controls, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
-Cleaning uses duplicate removal, numerical median imputation,
-categorical mode imputation and text standardisation.
+## Engineering notes
 
-### Calculated Business KPIs
+- [Streamlit application](app.py) manages navigation, cleaning choices and session state across 15 pages.
+- [Session data](tools/session_data.py) caches one parsed dataset per session up to 32 MiB. Larger frames bypass this cache. Changing or removing the source clears dataset-specific results.
+- [Tool routing](agents/tool_router.py) and the [SQL agent](agents/sql_agent.py) connect natural-language questions to analysis tools and SQLite queries. The [provider adapter](agents/llm_provider.py) supports Groq and Ollama.
+- [Automated tests](tests/) cover cleaning, metrics, SQL, model evaluation, exports, privacy and navigation. The [CI workflow](.github/workflows/ci.yml) compiles the app, runs offline tests, checks dependencies and starts a local Streamlit server.
 
-| KPI | Result |
-|---|---:|
-| Total Sales | 316,000 |
-| Total Profit | 54,550 |
-| Average Sales | 28,727.27 |
-| Profit Margin | 17.26% |
-| Unique Customers | 11 |
-
-These values include imputed observations and are intended
-for demonstration purposes.
-
-## Data Handling and Reliability
-
-- In-memory SQLite database
-- Restricted analytical SQL execution
-- Explicit analytical tool selection
-- Dataset-specific conversation memory
-- Environment-based secret management
-- Validation of selected mathematical calculations
-
-## Current Limitations
-
-- Local AI inference requires a running Ollama server.
-- LLM-generated SQL may require human verification.
-- Automatic chart selection works best with simple result structures.
-- Conversation history is session-based.
-- Complex analytical requests may require multiple questions.
-- The application requires additional security testing before
-  handling sensitive production data.
-
-## Future Enhancements
-
-- Hosted LLM integration
-- Multi-step analytical planning
-- Automated regression testing
-- Persistent conversation history
-- Cloud deployment
-- Authentication and user management
-- Time series forecasting
-
-## Author
-
-**Kaushic Krishnamurthy**
-
-M.Sc. Mathematics | Data Science and Analytics
-
-GitHub: https://github.com/Kaushic-01
-
-## Automated tests
-
-Run these commands from the project root in a virtual environment. GitHub Actions uses Python 3.12.
+### Run the checks
 
 ```sh
 python -m pip install -r requirements.txt -r requirements-test.txt
-python -m pytest -q tests
+python -m pip check
+python -m pytest tests -q
 ```
 
-The suite checks cleaning, quality scores, KPIs, statistics, dashboard filtering,
-SQL validation and execution, and Excel and PDF exports. SQL tests use an
-in-memory SQLite database and mock model responses. No API keys or running
-model server are needed. The workflow runs on pushes and pull requests and can
-also be started manually from Actions. Deployment remains separate.
+## Author
+
+[Kaushic Krishnamurthy](https://github.com/Kaushic-01) · M.Sc. Mathematics · Data Science and Analytics
