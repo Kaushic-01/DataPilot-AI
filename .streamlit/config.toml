@@ -1,0 +1,9 @@
+[client]
+showErrorDetails = "none"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+enableCORS = true
+enableXsrfProtection = true
