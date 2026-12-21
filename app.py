@@ -131,7 +131,7 @@ def reset_workspace():
     """Discard results tied to the previous source, preserving navigation."""
     clear_selection()
     clear_memory()
-    for key in ("source_id", "dp_parsed", "recipe", "active_recipe", "dataset_fingerprint",
+    for key in ("dp_chat_errors", "source_id", "dp_parsed", "recipe", "active_recipe", "dataset_fingerprint",
                 "dp_export_context", "dp_fit", "dp_fit_key", "forecast_run",
                 "dp_report_scope", "sql_editor", "natural_language_sql",
                 "ai_question", "agent_question", "data_chat_input"):
@@ -1703,18 +1703,27 @@ LIMIT 10;"""
                             key=f"chat_download_{index}",
                             on_click="ignore"
                         )
-            question = st.chat_input(
+            from tools.chat_questions import questions
+            st.caption("Ask one question or send up to five numbered questions, one per line. "
+                       "Each runs separately and may use AI credits.")
+            for message in state.pop("dp_chat_errors", []):
+                st.warning(message)
+            prompt = st.chat_input(
                 "Ask a question about your dataset...",
                 key="data_chat_input"
             )
-            if question:
-                with st.chat_message("user"):
-                    st.write(question)
-                with st.chat_message("assistant"):
+            if prompt and prompt.strip():
+                try:
+                    batch = questions(prompt)
+                except ValueError as exc:
+                    st.warning(str(exc))
+                    st.stop()
+                errors = []
+                for position, question in enumerate(batch, 1):
                     try:
                         # Execute Master Agent
                         with st.spinner(
-                            "Selecting the appropriate agent..."
+                            f"Answering question {position} of {len(batch)}..."
                         ):
                             from agents.driver_agent import chat_driver
                             response = chat_driver(chat_df, question)
@@ -1747,13 +1756,12 @@ LIMIT 10;"""
                             chart_type=chart_type,
                             agent_name=agent_name
                         )
-                        st.rerun()
                     except ValueError:
-                        st.warning("Check your question and the available columns.")
+                        errors.append(f"Question {position} failed. Check the question and available columns.")
                     except Exception:
-                        st.error(
-                            "Chat failed. Check provider settings and retry."
-                        )
+                        errors.append(f"Question {position} failed. Check provider settings and retry.")
+                state.dp_chat_errors = errors
+                st.rerun()
 
 except Exception:
     st.error(f"Could not display {page}. Check the file format and selected columns.")
