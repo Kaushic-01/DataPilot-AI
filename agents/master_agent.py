@@ -1,5 +1,7 @@
 import re
 
+from tools.local_metrics import answer_metric
+
 from agents.agent_tools import (
     dataset_overview,
     missing_analysis,
@@ -341,6 +343,10 @@ def run_master_agent(df, question):
         comparison["chart_type"] = None
 
         return comparison
+
+    metric = answer_metric(df, question)
+    if metric is not None:
+        return create_response(metric, "Metrics Agent", question)
 
     # Natural Language to SQL
     resolved = resolve_question(
