@@ -4,7 +4,7 @@
 
 **An interactive analytics workspace for CSV and Excel data.** Investigate data quality, explore business metrics, compare predictive models and export reports. Optional AI tools translate questions into SQL and help interpret results.
 
-[Run locally](#run-locally) · [Sample analysis](#why-did-sales-change) · [Model evaluation](#how-the-models-are-evaluated) · [Deployment guide](DEPLOYMENT.md)
+**[Open live demo](https://datapilot-ai-kvvbymc9ga4ae7ymifajpr.streamlit.app/)** · [Run locally](#run-locally) · [Sample analysis](#why-did-sales-change) · [Model evaluation](#how-the-models-are-evaluated) · [Deployment guide](DEPLOYMENT.md)
 
 ## Why did sales change?
 
