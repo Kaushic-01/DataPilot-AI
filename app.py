@@ -98,10 +98,18 @@ st.set_page_config(page_title="DataPilot AI | Intelligent Analytics", page_icon=
                    layout="wide", initial_sidebar_state="expanded")
 st.markdown("""
 <style>
-.block-container {max-width:1400px;padding-top:3.3rem;padding-bottom:4rem}
+[data-testid="stMainBlockContainer"] {max-width:1560px;padding:4rem clamp(1rem,4vw,4rem) 3rem}
+[data-testid="stSidebarUserContent"] {padding-top:1.2rem}
+.st-key-dp_nav [role="radiogroup"] label {padding:.28rem .55rem;border-radius:8px}
+.st-key-dp_nav [role="radiogroup"] label:hover {background:#8094af18}
+.st-key-dp_nav [role="radiogroup"] label:has(input:checked) {background:#23ad9926;box-shadow:inset 3px 0 #23ad99}
+@media(max-width:720px){
+ [data-testid="stMainBlockContainer"] {padding-inline:1rem}
+ [data-testid="stMain"] h1 {font-size:1.8rem}
+}
 [data-testid="stSidebar"] {border-right:1px solid #8094af33}
 [data-testid="stMetric"] {border:1px solid #8094af38;border-radius:14px;
-padding:16px;background:linear-gradient(130deg,#5083b012,transparent)}
+padding:14px 16px;border-top:3px solid #23ad99;background:linear-gradient(135deg,#23ad9914,transparent)}
 [data-testid="stMetricValue"] {font-size:clamp(1.15rem,2vw,1.85rem);font-weight:650}
 [data-testid="stChatMessage"] {border:1px solid #859bb82b;border-radius:15px}
 h1,h2,h3 {letter-spacing:-.025em}
@@ -109,8 +117,13 @@ h1,h2,h3 {letter-spacing:-.025em}
 @media(prefers-color-scheme:dark){.kicker{color:#57d7c0}}
 </style>""",unsafe_allow_html=True)
 
-PAGES = ["Dashboard","Data explorer","Data profiling","Data cleaning","Analytics","Time series","Forecasting","Customer segmentation","Predictive analytics","Anomaly detection","Visual studio",
-         "SQL workspace","AI analyst","Report centre","Settings"]
+SECTIONS = {
+    "Overview & data": ["Dashboard", "Data explorer", "Data profiling", "Data cleaning"],
+    "Analysis & charts": ["Analytics", "Visual studio", "Time series", "Anomaly detection"],
+    "Models": ["Forecasting", "Customer segmentation", "Predictive analytics"],
+    "SQL & AI": ["SQL workspace", "AI analyst"],
+    "Reports & settings": ["Report centre", "Settings"],
+}
 state=st.session_state
 
 
@@ -310,13 +323,12 @@ def reports(data, name, cleaned, original):
 
 
 with st.sidebar:
-    st.markdown('<div class="kicker">ANALYTICS WORKSPACE</div>',unsafe_allow_html=True)
-    st.title("DataPilot AI")
-    st.caption("Your Intelligent Data Analytics Workspace")
-    page=st.radio("Navigation",PAGES,label_visibility="collapsed")
-    st.divider()
-    uploaded_file=st.file_uploader("Data source",type=["csv","xlsx"])
-    st.caption("CSV or first Excel worksheet")
+    st.subheader(":material/analytics: DataPilot AI")
+    section = st.selectbox("Workspace", list(SECTIONS), key="dp_section")
+    with st.container(key="dp_nav"):
+        page = st.radio("Navigation", SECTIONS[section], label_visibility="collapsed")
+    uploaded_file = st.file_uploader("Data source", type=["csv", "xlsx"],
+                                     help="CSV or the first worksheet of an Excel workbook.")
     if LLM_PROVIDER == "groq":
         st.caption("AI uses Groq (cloud). AI requests may include questions, column names, "
                    "values and summaries. Remove sensitive data before using AI.")
@@ -401,61 +413,19 @@ if page=="Settings":
 
 if uploaded_file is None:
 
-    st.title("DataPilot AI")
-
-    st.subheader(
-        "Turn your data into business decisions."
-    )
-
-    st.write(
-        "Upload a dataset, clean your data, "
-        "explore interactive dashboards and ask "
-        "business questions using natural language."
-    )
-
-    st.divider()
-
+    st.title("Start your analysis")
+    st.write("Choose a dataset to open **" + page + "**. Switch tools from the Workspace menu.")
     left, right = st.columns(2)
-
-    with left:
-
-        with st.container(border=True):
-
-            st.subheader("Explore a Sample Dataset")
-
-            st.write(
-                "Discover DataPilot AI using a sample "
-                "retail sales dataset."
-            )
-
-            st.caption(
-                "Includes sales, profit, customers, "
-                "cities and product categories."
-            )
-
-            if st.button(
-                "Try Sample Dataset",
-                type="primary",
-                use_container_width=True
-            ):
-                st.session_state.demo_mode = True
-                st.rerun()
-
-    with right:
-
-        with st.container(border=True):
-
-            st.subheader("Analyse Your Own Data")
-
-            st.write(
-                "Upload your dataset using the "
-                "Data source section in the sidebar."
-            )
-
-            st.caption("Supported formats: CSV and XLSX")
-
-            st.info("Use the sidebar to upload a file.")
-
+    with left.container(border=True):
+        st.subheader(":material/storefront: Explore retail sales")
+        st.write("Try the sample data to explore sales, profit and customer trends.")
+        if st.button("Try Sample Dataset", type="primary", width="stretch"):
+            st.session_state.demo_mode = True
+            st.rerun()
+    with right.container(border=True):
+        st.subheader(":material/upload_file: Use your own data")
+        st.write("Open **Data source** in the sidebar and choose a CSV or XLSX file.")
+        st.caption("For Excel files, DataPilot reads the first worksheet.")
     st.divider()
 
     st.subheader("Explore the workspace")
@@ -509,7 +479,7 @@ try:
         state.recipe=defaults.copy()
         clear_selection()
         clear_memory()
-    st.markdown('<div class="kicker">DATA WORKSPACE</div>',unsafe_allow_html=True)
+    st.caption(section)
     st.title(page)
     if page=="Data cleaning":
         st.caption("Save changes to apply them across the workspace. The uploaded file stays intact.")
@@ -570,7 +540,7 @@ try:
     analysis_df=cleaned_df
     mode="Cleaned" if apply_cleaning else "Original"
     st.sidebar.caption(f"{len(df):,} uploaded rows  ·  {len(analysis_df):,} active")
-    st.caption(f"{mode}   /   {uploaded_file.name}   /   {len(analysis_df):,} rows   /   {analysis_df.shape[1]} columns")
+    st.caption(f"{mode}  ·  {uploaded_file.name}  ·  {len(analysis_df):,} rows  ·  {analysis_df.shape[1]} columns")
     if apply_cleaning and (numerical_method!="None" or categorical_method!="None"):
         st.caption("Missing-value treatment is enabled. Totals may include estimates.")
     if page=="Data cleaning":

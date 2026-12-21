@@ -107,7 +107,7 @@ def render_dashboard_filters(df):
         st.caption("Selections also carry over to Report centre.")
         for i, col in enumerate(cols):
             if i % 4 == 0:
-                boxes = st.columns(4)
+                boxes = st.columns(min(4, len(cols) - i))
             options = sorted(dimension(df[col]).unique().tolist(), key=str.casefold)
             key = f"dp_filter_{i}"
             if key not in state:

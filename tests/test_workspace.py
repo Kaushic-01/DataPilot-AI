@@ -13,13 +13,20 @@ def demo():
 
 def test_sample_navigation():
     app = demo()
-    for page in app.sidebar.radio[0].options:
-        app.sidebar.radio[0].set_value(page).run()
-        assert not app.exception and not app.error, page
+    visited = []
+    for section in app.sidebar.selectbox[0].options:
+        app.sidebar.selectbox[0].set_value(section).run()
+        for page in app.sidebar.radio[0].options:
+            app.sidebar.radio[0].set_value(page).run()
+            assert not app.exception and not app.error, page
+            assert page in [title.value for title in app.title]
+            visited.append(page)
+    assert len(set(visited)) == len(visited) == 15
 
 
 def test_exit_demo_from_settings():
     app = demo()
+    app.sidebar.selectbox[0].set_value("Reports & settings").run()
     app.sidebar.radio[0].set_value("Settings").run()
     keys = ("dp_fit", "forecast_run", "dp_summary", "dp_new_test", "dp_scenario_open")
     for key in keys:

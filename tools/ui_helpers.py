@@ -67,10 +67,10 @@ def style_chart(fig):
 
         title=dict(
             text=label(title) if title else None,
-            x=0.5,
-            xanchor="center",
+            x=0.01,
+            xanchor="left",
             font=dict(
-                size=21,
+                size=18,
                 color=text_color
             )
         ),

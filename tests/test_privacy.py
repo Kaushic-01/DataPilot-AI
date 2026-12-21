@@ -13,6 +13,7 @@ def test_connection_failure_keeps_provider_details_private(monkeypatch):
     check = Mock(side_effect=RuntimeError("private-provider-detail"))
     monkeypatch.setattr("agents.analyst_agent.get_available_models", check)
     app = start()
+    app.sidebar.selectbox[0].set_value("Reports & settings").run()
     app.sidebar.radio[0].set_value("Settings").run()
     next(b for b in app.button if b.label == "Check AI Connection").click().run()
     check.assert_called_once()
