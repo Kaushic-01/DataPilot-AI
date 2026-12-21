@@ -7,3 +7,20 @@ gatherUsageStats = false
 [server]
 enableCORS = true
 enableXsrfProtection = true
+
+[theme]
+base = "light"
+primaryColor = "#00776D"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EFF5F8"
+textColor = "#142D49"
+borderColor = "#CCDAE4"
+chartCategoricalColors = ["#00776D", "#315FA7", "#C56B20", "#7556AC", "#BC496B", "#168699"]
+
+[theme.sidebar]
+backgroundColor = "#182443"
+secondaryBackgroundColor = "#2B395D"
+textColor = "#F2F6FF"
+primaryColor = "#70E6D3"
+borderColor = "#526183"
+linkColor = "#9FDFFF"

@@ -113,8 +113,8 @@ padding:14px 16px;border-top:3px solid #23ad99;background:linear-gradient(135deg
 [data-testid="stMetricValue"] {font-size:clamp(1.15rem,2vw,1.85rem);font-weight:650}
 [data-testid="stChatMessage"] {border:1px solid #859bb82b;border-radius:15px}
 h1,h2,h3 {letter-spacing:-.025em}
-.kicker {font-size:11px;letter-spacing:2px;font-weight:700;color:#249e91}
-@media(prefers-color-scheme:dark){.kicker{color:#57d7c0}}
+.kicker {font-size:11px;letter-spacing:2px;font-weight:700;color:var(--primary-color)}
+
 </style>""",unsafe_allow_html=True)
 
 SECTIONS = {
@@ -335,6 +335,9 @@ with st.sidebar:
     else:
         st.caption("AI uses Ollama. Check the configured server before sharing sensitive data.")
     st.divider()
+
+    from tools.colour_theme import choose_colour
+    choose_colour()
 
     st.caption("Developed by Kaushic Krishnamurthy")
 
@@ -1601,6 +1604,20 @@ LIMIT 10;"""
                         You can also ask follow-up questions.
                         """
                     )
+            from tools.chat_brief import describe, quality, report
+            if get_history():
+                note = quality(df, chat_df, "Cleaned" if apply_cleaning else "Original")
+                st.caption(note)
+                with st.expander("Export conversation"):
+                    st.caption("Includes questions, SQL, insights and up to 20 rows per answer. "
+                               "Check for sensitive data before sharing. Use CSV for full saved results.")
+                    if st.button("Prepare PDF"):
+                        try:
+                            st.download_button("Download conversation PDF", report(get_history(), note),
+                                               "DataPilot_conversation.pdf", "application/pdf",
+                                               on_click="ignore")
+                        except Exception:
+                            st.warning("PDF unavailable. Download individual results instead.")
             # Display previous conversations
             for index, chat in enumerate(get_history()):
                 # Display user question
@@ -1648,6 +1665,20 @@ LIMIT 10;"""
                             "are available."
                         )
                     result = chat["result"]
+                    if not result.empty:
+                        summary, action, follow, axes = describe(chat)
+                        st.write("**Key finding**")
+                        st.text(summary)
+                        st.caption(action)
+                        if axes:
+                            dim, metric = axes
+                            graph = px.bar(result, x=metric, y=dim, orientation="h",
+                                           height=max(265, 34 * len(result) + 90))
+                            graph.update_yaxes(type="category", autorange="reversed")
+                            style_chart(graph)
+                            st.plotly_chart(graph, theme=None, width="stretch",
+                                            key=f"chat_auto_{index}")
+                        st.caption("Suggested follow-up · " + follow)
                     # Display saved chart
                     saved_chart = chat.get("chart_type")
                     if saved_chart and not result.empty:

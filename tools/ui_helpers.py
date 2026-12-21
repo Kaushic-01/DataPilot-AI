@@ -3,7 +3,7 @@ import re
 import pandas as pd
 import streamlit as st
 
-PALETTE = ["#23AD99", "#5499EF", "#EFA845", "#A58BEF", "#EB7184", "#50BFD3"]
+PALETTE = ["#00776D", "#315FA7", "#EFA845", "#A58BEF", "#EB7184", "#50BFD3"]
 WORDS = {"id":"ID","sql":"SQL","kpi":"KPI","roi":"ROI","iqr":"IQR","avg":"Average",
          "sum":"Total","mean":"Average","max":"Maximum","min":"Minimum"}
 PERCENT = {"profit_margin", "profit_margin_(%)", "outlier_percentage"}
@@ -37,9 +37,11 @@ def show_table(data, **kwargs):
 
 
 def style_chart(fig):
+    from tools.colour_theme import palette
+    colours = palette() + PALETTE[4:]
 
     theme = getattr(st.context, "theme", None)
-    dark_mode = getattr(theme, "type", "dark") == "dark"
+    dark_mode = getattr(theme, "type", "light") == "dark"
 
     text_color = "#E6EDF3" if dark_mode else "#1E293B"
 
@@ -57,7 +59,7 @@ def style_chart(fig):
         template="plotly_dark" if dark_mode else "plotly_white",
         paper_bgcolor=transparent,
         plot_bgcolor=transparent,
-        colorway=PALETTE,
+        colorway=colours,
 
         font=dict(
             family="Arial, sans-serif",
@@ -126,7 +128,7 @@ def style_chart(fig):
     # Format individual charts
     for i, trace in enumerate(fig.data):
 
-        color = PALETTE[i % len(PALETTE)]
+        color = colours[i % len(colours)]
 
         if trace.type in (
             "bar",
@@ -171,7 +173,7 @@ def style_chart(fig):
 
         elif trace.type == "pie":
 
-            trace.marker.colors = PALETTE
+            trace.marker.colors = colours
 
             trace.texttemplate = (
                 "%{label}<br>%{percent:.1%}"
