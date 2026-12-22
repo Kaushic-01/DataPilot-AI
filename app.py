@@ -162,6 +162,11 @@ def dashboard(data, original, cleaning):
 
         return
 
+    if not auto and st.toggle("Dashboard Builder", key="dp_builder"):
+        from tools.dashboard_builder import render_builder
+        render_builder(data, cleaning)
+        return
+
     if auto:
         from tools.auto_dashboard import render_auto
         render_auto(data, len(active), cleaning)
