@@ -80,28 +80,72 @@ def export(title, scope, cards, charts, width, accent):
     return "".join(parts) + "</main>"
 
 
+def recommendations(data):
+    """Return ordered KPI and unique chart suggestions for a schema."""
+    import re
+
+    fields = list(data.columns)
+    def name(c):
+        return re.sub(r"[^a-z0-9]", "", str(c).lower())
+
+    def identifier(c):
+        return name(c).endswith(("id", "key", "code", "number", "sku", "zip", "phone", "orderno", "customerno")) and name(c) not in {"paid", "unpaid", "valid", "invalid", "liquid"}
+
+    def priority(c, order):
+        return order.index(name(c)) if name(c) in order else len(order)
+
+    metrics = ("sales", "totalsales", "netsales", "revenue", "totalrevenue", "profit",
+               "totalprofit", "netprofit", "quantity", "units", "amount", "cost")
+    dims = ("category", "productcategory", "city", "segment", "customersegment", "region")
+    numeric = list(data.select_dtypes(include="number"))
+    measures = sorted((c for c in numeric if not identifier(c) and name(c) not in
+                       {"year", "month", "day", "quarter"}), key=lambda c: priority(c, metrics))
+    groups = sorted((c for c in fields if not identifier(c) and c not in measures),
+                    key=lambda c: priority(c, dims))
+    customers = [c for c in fields if name(c) in ("customerid", "clientid", "custid", "customerkey", "customerno")]
+    totals = [(c, "Mean" if name(c).endswith(("margin", "rate", "price", "pct", "percent")) else "Sum")
+              for c in measures]
+    distinct = [(c, "Distinct") for c in customers]
+    rows = [(fields[0], "Rows")]
+    cards = totals[:2] + distinct + totals[2:] + [(c, "Mean") for c in measures] + rows
+    cards += [(c, "Distinct") for c in fields]
+    cards = list(dict.fromkeys(cards))[:5]
+
+    groups = groups or [c for c in fields if identifier(c)] or fields
+    charts = []
+    for choices in (totals, distinct, rows, [(c, "Mean") for c in measures]):
+        for offset in range(len(choices)):
+            for i, group in enumerate(groups):
+                field, op = choices[(i + offset) % len(choices)]
+                spec = (field, op, group)
+                if spec not in charts and (field != group or op == "Rows"):
+                    charts.append(spec)
+                if len(charts) == 6:
+                    return cards, charts
+    return cards, charts
+
+
 def render_builder(data, cleaning):
     colours = palette()
     fields = list(data.columns)
     numeric = list(data.select_dtypes(include="number"))
-    groups = [c for c in fields if c not in numeric] or fields
-    groups = sorted(groups, key=lambda c: str(c).lower() not in ("category", "city", "segment", "region"))
+    kpis, specs = recommendations(data)
     st.subheader("Dashboard Builder")
     st.caption("Turn off Dashboard Builder to return to the standard dashboard. Turn on Auto Dashboard for suggestions.")
     title = st.text_input("Dashboard title", "Performance overview")
     a, b, c = st.columns(3)
-    n = a.selectbox("KPI cards", range(1, 6), index=2)
-    count = b.selectbox("Charts", range(1, 7), index=1)
+    n = a.selectbox("KPI cards", range(1, len(kpis)+1), index=min(2, len(kpis)-1))
+    count = b.selectbox("Charts", range(1, len(specs)+1), index=min(1, len(specs)-1))
     width = c.selectbox("Charts per row", [1, 2, 3], index=1)
 
-    def measure(key, i):
+    def measure(key, suggestion):
         left, right = st.columns(2)
-        choices = numeric or fields
-        field = left.selectbox("Measure", fields, index=fields.index(choices[i % len(choices)]), key=key+"field")
+        suggested, calculation = suggestion[:2]
+        field = left.selectbox("Measure", fields, index=fields.index(suggested), key=key+"field")
         ops = ["Rows", "Distinct"]
         if field in numeric:
             ops = ["Sum", "Mean", "Min", "Max"] + ops
-        default = 1 if key.startswith("dp_card") and i >= len(choices) else 0
+        default = ops.index(calculation) if field == suggested else 0
         op = right.selectbox("Calculation", ops, index=default, key=key+"op")
         return field, op, "Row count" if op == "Rows" else f"{op} · {field}"
 
@@ -109,7 +153,7 @@ def render_builder(data, cleaning):
     with st.expander("Configure KPI cards"):
         for i in range(n):
             key = f"dp_card{i}"
-            field, op, label = measure(key, i)
+            field, op, label = measure(key, kpis[i])
             name = st.text_input(f"Card {i+1} label", placeholder=label, key=key+"name")
             result = calculate(data[field], op)
             value = "—" if result is None else (f"{result:,}" if op in ("Rows", "Distinct") else f"{result:,.2f}")
@@ -118,10 +162,10 @@ def render_builder(data, cleaning):
         for i in range(count):
             key = f"dp_chart_builder{i}"
             st.write(f"Chart {i+1}")
-            field, op, label = measure(key, 0)
+            field, op, label = measure(key, specs[i])
             left, right = st.columns(2)
-            group = left.selectbox("Group by", fields, index=fields.index(groups[i % len(groups)]), key=key+"group")
-            kind = right.selectbox("Chart type", ["Columns", "Horizontal bars", "Doughnut"], index=i % 3, key=key+"type")
+            group = left.selectbox("Group by", fields, index=fields.index(specs[i][2]), key=key+"group")
+            kind = right.selectbox("Chart type", ["Columns", "Horizontal bars", "Doughnut"], index=i % 2, key=key+"type")
             values = breakdown(data, group, field, op)
             if values.empty:
                 st.warning("No usable values for this chart.")
