@@ -3,6 +3,7 @@ import json
 
 import streamlit as st
 
+from tools.advanced_charts import KINDS
 from tools.dashboard_prompt import margin_fields, norm, parse
 
 
@@ -10,6 +11,7 @@ TEMPLATES = {
     "Sales overview": "total sales, average sales, maximum sales, sales by category, horizontal bars for sales by city",
     "Profitability": "total sales, total profit, profit margin, profit by category, horizontal bars for profit by city",
     "Customers": "unique customers, average sales, total profit, sales by city, doughnut of sales by category",
+    "Retail comparisons": "total sales, total profit, scatter of sales vs profit, heatmap of sales by city and category, treemap of sales by category, box plot of profit by city",
 }
 LIMIT = 65536
 
@@ -28,7 +30,7 @@ def decode(raw, data):
 
     def require(condition):
         if not condition:
-            raise ValueError("Unsupported dashboard format. Export a version 1 layout from DataPilot.")
+            raise ValueError("Unsupported dashboard format. Export a compatible layout from DataPilot.")
 
     def text(value):
         require(isinstance(value, str) and len(value) <= 512)
@@ -38,7 +40,7 @@ def decode(raw, data):
             require(False)
 
     require(isinstance(cfg, dict) and set(cfg) == {"version", "title", "cards", "charts", "width"})
-    require(type(cfg["version"]) is int and cfg["version"] == 1)
+    require(type(cfg["version"]) is int and cfg["version"] in (1, 2))
     require(type(cfg["width"]) is int and 1 <= cfg["width"] <= 3)
     text(cfg["title"])
     numeric = set(data.select_dtypes(include="number"))
@@ -56,7 +58,9 @@ def decode(raw, data):
         entries = cfg[kind]
         require(isinstance(entries, list) and 1 <= len(entries) <= maximum)
         for entry in entries:
-            require(isinstance(entry, list) and len(entry) == length)
+            require(isinstance(entry, list) and len(entry) in (length, length + 1))
+            if kind == "cards":
+                require(len(entry) == 3)
             entry[0] = column(entry[0])
             field, op = entry[:2]
             require(op in ("Sum", "Mean", "Min", "Max", "Distinct", "Rows", "Margin"))
@@ -68,13 +72,22 @@ def decode(raw, data):
                 text(entry[2])
             else:
                 entry[2] = column(entry[2])
-                require(entry[3] in ("Columns", "Horizontal bars", "Doughnut"))
+                chart = entry[3]
+                require(chart in (KINDS if cfg["version"] == 2 else KINDS[:3]))
+                require(len(entry) == (5 if chart == "Heatmap" else 4))
+                if chart == "Heatmap":
+                    entry[4] = column(entry[4])
+                    require(entry[4] != entry[2])
+                if chart in ("Scatter", "Box plot", "Waterfall"):
+                    require(op == "Sum" and field in numeric)
+                if chart == "Scatter":
+                    require(entry[2] in numeric and field != entry[2])
     return cfg
 
 
 def template(name, data):
     cards, charts, width = parse(data, TEMPLATES[name])
-    return dict(version=1, title=name, width=width, cards=[[c, op, ""] for c, op in cards],
+    return dict(version=2 if any(x[3] in KINDS[3:] for x in charts) else 1, title=name, width=width, cards=[[c, op, ""] for c, op in cards],
                 charts=[list(x) for x in charts])
 
 

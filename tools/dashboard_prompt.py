@@ -46,6 +46,7 @@ def margin(data):
 
 def parse(data, request):
     cards, charts, width = [], [], 2
+    request = re.sub(r"(heatmap[^,;\n]*? by [^,;\n]+?) and ", r"\1 across ", request, flags=re.I)
     for part in re.split(r"[,;\n]+|\band\b", request.casefold()):
         q = norm(part)
         if not q:
@@ -61,6 +62,14 @@ def parse(data, request):
         q = re.sub(r"^(.+?) wise (.+)$", r"\2 by \1", q)
         if q == "customer segment contribution":
             q, kind = "sales by segment", "Doughnut"
+        match = re.match(r"^(line|area|scatter|heatmap|treemap|box|funnel|waterfall)(?: chart| plot)? (?:of |for )?(.+)$", q)
+        if match:
+            chart, q = match.groups()
+            kind = "Box plot" if chart == "box" else chart.title()
+            if kind == "Scatter":
+                q = re.sub(r" (vs|versus|against) ", " by ", q)
+            if " by " not in q:
+                raise ValueError("Specify both axes, for example line of sales by order date.")
         if q in ("profit margin", "profit margin percentage"):
             cards.append((margin_fields(data)[0], "Margin"))
             continue
@@ -79,7 +88,15 @@ def parse(data, request):
                                      norm(field).endswith(("id", "code", "key"))):
                 raise ValueError(f"Choose a numeric measure or use distinct {field}.")
         if group:
-            charts.append((field, op, resolve(data, group), kind))
+            if kind in ("Box plot", "Scatter", "Waterfall") and op != "Sum":
+                raise ValueError("Use a plain numeric measure for this chart.")
+            if kind == "Heatmap":
+                group, _, other = group.partition(" across ")
+                if not other or other == group:
+                    raise ValueError("Specify two different heatmap groups.")
+                charts.append((field, op, resolve(data, group), kind, resolve(data, other)))
+            else:
+                charts.append((field, op, resolve(data, group), kind))
         else:
             cards.append((field, op))
     cards, charts = list(dict.fromkeys(cards)), list(dict.fromkeys(charts))
@@ -99,6 +116,8 @@ def prompt_panel(data):
         state.pop("dp_plan", None)
     with st.expander("Generate dashboard from a prompt"):
         st.caption("Separate requests with commas. Use dashboard filters for dates and other selections.")
+        st.caption("Try scatter of sales vs profit, heatmap of sales by city and category, "
+                   "or line of sales by order date. Scatter and box plots use raw observations.")
         text = st.text_area("Describe your dashboard", placeholder=EXAMPLE, max_chars=1200)
         st.text("Example · " + EXAMPLE)
         ai = st.checkbox("Use AI to interpret wording", help="Optional. Local mode works without an API key.")
@@ -116,7 +135,7 @@ def prompt_panel(data):
                     from agents.analyst_agent import ask_llm
                     text = ask_llm("Translate to comma-separated dashboard clauses only. No markdown. "
                                    "Use total/average/distinct/minimum/maximum FIELD for cards, profit margin for overall margin, "
-                                   "or columns/horizontal bars/doughnut for total FIELD by GROUP for charts. "
+                                   "or columns/horizontal bars/doughnut/line/area/treemap/box plot/funnel/waterfall of FIELD by GROUP, scatter of X vs Y, heatmap of FIELD by GROUP across OTHER. "
                                    "Optional 1 to 3 charts per row. Never invent columns or ignore filters. "
                                    "Return UNSUPPORTED if not possible. Input: " +
                                    json.dumps({"columns": list(map(str, data.columns)), "request": text}))

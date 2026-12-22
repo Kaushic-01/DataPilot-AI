@@ -7,6 +7,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from tools.colour_theme import palette
+from tools.advanced_charts import KINDS, advanced
 from tools.dashboard_filters import dimension
 
 
@@ -154,10 +155,13 @@ def render_builder(data, cleaning):
     count = b.selectbox("Charts", range(1, len(specs)+1), index=len(plots)-1 if plots else min(1, len(specs)-1), key=prefix+"dp_layout_charts")
     width = c.selectbox("Charts per row", [1, 2, 3], index=layout-1, key=prefix+"dp_layout_width")
 
-    def measure(key, suggestion):
+    def measure(key, suggestion, kind=None):
         left, right = st.columns(2)
         suggested, calculation = suggestion[:2]
-        field = left.selectbox("Measure", fields, index=fields.index(suggested), key=key+"field")
+        field = left.selectbox("X measure" if kind == "Scatter" else "Measure", fields, index=fields.index(suggested), key=key+"field")
+        if kind in ("Scatter", "Box plot"):
+            right.caption("Uses individual observations.")
+            return field, "Sum", str(field)
         ops = ["Rows", "Distinct"]
         if field in numeric:
             ops = ["Sum", "Mean", "Min", "Max"] + ops
@@ -187,11 +191,26 @@ def render_builder(data, cleaning):
         for i in range(count):
             key = prefix + f"dp_chart_builder{i}"
             st.write(f"Chart {i+1}")
-            field, op, label = measure(key, specs[i])
-            left, right = st.columns(2)
-            group = left.selectbox("Group by", fields, index=fields.index(specs[i][2]), key=key+"group")
-            kind = right.selectbox("Chart type", ["Columns", "Horizontal bars", "Doughnut"], index=["Columns", "Horizontal bars", "Doughnut"].index(plots[i][3]) if i < len(plots) else i % 2, key=key+"type")
-            config["charts"].append([str(field), op, str(group), kind])
+            initial_kind = plots[i][3] if i < len(plots) else KINDS[i % 2]
+            kind = st.selectbox("Chart type", KINDS, index=KINDS.index(initial_kind), key=key+"type")
+            field, op, label = measure(key, specs[i], kind)
+            axis = {"Scatter": "Y measure", "Line": "Date or number", "Area": "Date or number"}.get(kind, "Group by")
+            group = st.selectbox(axis, fields, index=fields.index(specs[i][2]), key=key+"group")
+            entry = [str(field), op, str(group), kind]
+            second = None
+            if kind == "Heatmap":
+                default = plots[i][4] if i < len(plots) and len(plots[i]) == 5 else next(
+                    (c for c in fields if c != group and c not in numeric), fields[0])
+                second = st.selectbox("Second grouping", fields, index=fields.index(default), key=key+"other")
+                entry.append(str(second))
+            config["charts"].append(entry)
+            if kind in KINDS[3:]:
+                config["version"] = 2
+                try:
+                    charts.append(advanced(data, field, op, group, kind, colours[i % 4:] + colours[:i % 4], second))
+                except ValueError as exc:
+                    st.warning(str(exc))
+                continue
             values = breakdown(data, group, field, op)
             if values.empty:
                 st.warning("No usable values for this chart.")
@@ -231,6 +250,8 @@ def render_builder(data, cleaning):
         with row[i % width]:
             st.text(name)
             st.plotly_chart(fig, theme=None, width="stretch", key=prefix+f"dp_built{i}")
+    if any(c[3] == "Scatter" for c in config["charts"]):
+        st.warning("Scatter charts include individual numeric pairs in the HTML download. Review before sharing.")
     st.caption("Offline HTML includes displayed group labels, values and filters. Review before sharing.")
     st.download_button("Download dashboard (HTML)", lambda: export(title, scope, cards, charts, width, colours[0]).encode(),
                        "DataPilot_dashboard.html", "text/html", on_click="ignore")
