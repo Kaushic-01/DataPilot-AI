@@ -40,7 +40,8 @@ def describe(chat):
         return default
     metric = measures[0]
     dims = [c for c in data if data[c].dtype.kind in "OUS" and
-            names[c] in {"category", "product category", "city", "region", "customer name", "product"}]
+            names[c] in {"category", "product category", "city", "region", "customer name", "product",
+                         "segment", "customer segment"}]
     unit = "%" if names[metric] in {"profit margin", "percentage contribution"} else ""
     title = label(metric)
     follow = "Identify missing values in the dataset."

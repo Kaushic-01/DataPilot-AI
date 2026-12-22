@@ -24,3 +24,17 @@ def test_no_spurious_comparison():
     result.city = ["X","Y"]
     assert "tie" in describe(dict(result=result))[0]
     assert "Partial" in describe(dict(result=result, truncated=True))[0]
+
+
+def test_segment_winner():
+    result = pd.DataFrame({"Segment": ["Corporate"], "Total Profit": [38172.69]})
+    summary = describe({"result": result})[0]
+    assert "Corporate" in summary and "38,172.69" in summary
+
+
+def test_segment_margins():
+    result = pd.DataFrame({"customer_segment": ["Consumer", "Corporate", "Home Office"],
+                           "profit_margin": [11.25, 12.87, 10.71]})
+    summary, _, _, axes = describe({"result": result, "sql": "SELECT ..."})
+    assert "Corporate leads at 12.87%" in summary and "Consumer at 11.25%" in summary
+    assert axes == ("customer_segment", "profit_margin")

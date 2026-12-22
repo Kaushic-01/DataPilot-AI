@@ -334,7 +334,13 @@ with st.sidebar:
     section = st.selectbox("Workspace", list(SECTIONS), key="dp_section")
     with st.container(key="dp_nav"):
         page = st.radio("Navigation", SECTIONS[section], label_visibility="collapsed")
-    uploaded_file = st.file_uploader("Data source", type=["csv", "xlsx"],
+    joining = st.checkbox("Join datasets", key="dp_join_mode",
+                          help="Switching source modes clears current results. Save exports first.")
+    if joining:
+        files = st.file_uploader("Tables to join", type=["csv", "xlsx"], accept_multiple_files=True)
+        uploaded_file = None
+    else:
+        uploaded_file = st.file_uploader("Data source", type=["csv", "xlsx"],
                                      help="CSV or the first worksheet of an Excel workbook.")
     if LLM_PROVIDER == "groq":
         st.caption("AI uses Groq (cloud). AI requests may include questions, column names, "
@@ -363,6 +369,9 @@ SAMPLE_PATH = (
 if "demo_mode" not in st.session_state:
     st.session_state.demo_mode = False
 
+
+if joining:
+    state.demo_mode = False
 
 # Prioritise user-uploaded files
 if uploaded_file is not None:
@@ -398,6 +407,42 @@ if st.session_state.demo_mode and uploaded_file is None:
 source = None
 if uploaded_file is not None:
     source = (uploaded_file.name, hashlib.sha256(uploaded_file.getbuffer()).hexdigest())
+if joining:
+    from tools.relationships import builder, export
+    from types import SimpleNamespace
+    identities = [(f.name, hashlib.sha256(f.getbuffer()).hexdigest()) for f in files]
+    token = hashlib.sha256(repr(identities).encode()).hexdigest()
+    saved = state.get("dp_join_result")
+    if saved is None or saved[0] != token:
+        state.pop("dp_join_result", None)
+        if state.get("source_id") is not None:
+            reset_workspace()
+        try:
+            builder(files, token)
+        except OverflowError:
+            st.warning("Join too large. Reduce the number of rows or columns, or use more specific keys.")
+            st.stop()
+        except Exception:
+            st.warning("Could not combine these files. Check headers, file formats and table limits.")
+            st.stop()
+    _, merged, steps = saved
+    uploaded_file = SimpleNamespace(name="Merged.xlsx")
+    source = (uploaded_file.name, hashlib.sha256(repr((token, steps)).encode()).hexdigest())
+    st.sidebar.success(f"Merged · {len(merged):,} rows · {len(merged.columns)} columns")
+    with st.sidebar.expander("Relationships and export"):
+        st.text(steps[0])
+        for file, a, b, how in steps[1:]:
+            st.text(f"{how.title()} · {file} · {a} = {b}")
+        st.caption("Download includes all merged rows before cleaning or dashboard filters.")
+        st.download_button("Download merged Excel", lambda: export(merged), "Merged.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                           on_click="ignore")
+        if st.button("Rebuild relationships"):
+            state.pop("dp_join_result", None)
+            reset_workspace()
+            st.rerun()
+else:
+    state.pop("dp_join_result", None)
 if state.get("source_id") is not None and state.source_id != source:
     reset_workspace()
 
@@ -478,7 +523,7 @@ if uploaded_file is None:
     st.stop()
 
 try:
-    df = read_upload(state, source, uploaded_file, load_data)
+    df = merged.copy() if joining else read_upload(state, source, uploaded_file, load_data)
     if df.empty:
         st.warning("This file has no data rows.")
         st.stop()
