@@ -135,11 +135,20 @@ def render_builder(data, cleaning):
     from tools.dashboard_prompt import prompt_panel, margin
     requested, plots, layout = prompt_panel(data)
     prefix = f"view{st.session_state.dp_view_revision}_"
+    from tools.dashboard_library import manager
+    slot = st.container()
+    revision, saved = st.session_state.get("dp_loaded_layout", (None, None))
+    if revision != st.session_state.dp_view_revision:
+        saved = None
+    if saved:
+        requested = [tuple(x[:2]) for x in saved["cards"]]
+        plots = [tuple(x) for x in saved["charts"]]
+        layout = saved["width"]
     if requested:
         kpis = (requested + [x for x in kpis if x not in requested])[:5]
     if plots:
         specs = ([x[:3] for x in plots] + [x for x in specs if x not in [p[:3] for p in plots]])[:6]
-    title = st.text_input("Dashboard title", "Performance overview")
+    title = st.text_input("Dashboard title", saved["title"] if saved else "Performance overview", key=prefix+"title", max_chars=512)
     a, b, c = st.columns(3)
     n = a.selectbox("KPI cards", range(1, len(kpis)+1), index=len(requested)-1 if requested else min(2, len(kpis)-1), key=prefix+"dp_layout_cards")
     count = b.selectbox("Charts", range(1, len(specs)+1), index=len(plots)-1 if plots else min(1, len(specs)-1), key=prefix+"dp_layout_charts")
@@ -161,11 +170,14 @@ def render_builder(data, cleaning):
         return field, op, "Row count" if op == "Rows" else f"{op} · {field}"
 
     cards, charts = [], []
+    config = dict(version=1, title=title, width=width, cards=[], charts=[])
     with st.expander("Configure KPI cards"):
         for i in range(n):
             key = prefix + f"dp_card{i}"
             field, op, label = measure(key, kpis[i])
-            name = st.text_input(f"Card {i+1} label", placeholder=label, key=key+"name")
+            initial = saved["cards"][i][2] if saved and i < len(saved["cards"]) else ""
+            name = st.text_input(f"Card {i+1} label", initial, placeholder=label, key=key+"name", max_chars=512)
+            config["cards"].append([str(field), op, name])
             result = margin(data) if op == "Margin" else calculate(data[field], op)
             value = "—" if result is None else (f"{result:,}" if op in ("Rows", "Distinct") else f"{result:,.2f}")
             if op == "Margin" and result is not None:
@@ -179,6 +191,7 @@ def render_builder(data, cleaning):
             left, right = st.columns(2)
             group = left.selectbox("Group by", fields, index=fields.index(specs[i][2]), key=key+"group")
             kind = right.selectbox("Chart type", ["Columns", "Horizontal bars", "Doughnut"], index=["Columns", "Horizontal bars", "Doughnut"].index(plots[i][3]) if i < len(plots) else i % 2, key=key+"type")
+            config["charts"].append([str(field), op, str(group), kind])
             values = breakdown(data, group, field, op)
             if values.empty:
                 st.warning("No usable values for this chart.")
@@ -197,7 +210,11 @@ def render_builder(data, cleaning):
                 charts.append((caption, figure(values.head(20), kind, colours[i % 4:] + colours[:i % 4])))
             except ValueError as exc:
                 st.warning(str(exc))
-    if requested or plots:
+    with slot:
+        manager(data, config)
+    if saved:
+        st.caption(f"Loaded layout · Displaying {len(cards)} KPI cards and {len(charts)} charts.")
+    elif requested or plots:
         st.caption(f"Prompt requested {len(requested)} KPI cards and {len(plots)} charts. "
                    f"Displaying {len(cards)} KPI cards and {len(charts)} charts.")
     if len(charts) < count:
