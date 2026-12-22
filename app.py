@@ -131,7 +131,7 @@ def reset_workspace():
     """Discard results tied to the previous source, preserving navigation."""
     clear_selection()
     clear_memory()
-    for key in ("dp_chat_errors", "source_id", "dp_parsed", "recipe", "active_recipe", "dataset_fingerprint",
+    for key in ("dp_auto_note", "dp_chat_errors", "source_id", "dp_parsed", "recipe", "active_recipe", "dataset_fingerprint",
                 "dp_export_context", "dp_fit", "dp_fit_key", "forecast_run",
                 "dp_report_scope", "sql_editor", "natural_language_sql",
                 "ai_question", "agent_question", "data_chat_input"):
@@ -148,6 +148,8 @@ def dashboard(data, original, cleaning):
     # Preserve the complete active dataset before filtering
     active = data
 
+    auto = st.toggle("Auto Dashboard", key="dp_auto_dashboard",
+                     help="Suggest measures, charts and checks for this selection.")
     # Interactive dashboard filters
     data = render_dashboard_filters(data)
 
@@ -158,6 +160,11 @@ def dashboard(data, original, cleaning):
             "Change your selections or reset the filters."
         )
 
+        return
+
+    if auto:
+        from tools.auto_dashboard import render_auto
+        render_auto(data, len(active), cleaning)
         return
 
     # Calculate KPIs using filtered data
