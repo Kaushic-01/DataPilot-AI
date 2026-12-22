@@ -132,11 +132,18 @@ def render_builder(data, cleaning):
     kpis, specs = recommendations(data)
     st.subheader("Dashboard Builder")
     st.caption("Turn off Dashboard Builder to return to the standard dashboard. Turn on Auto Dashboard for suggestions.")
+    from tools.dashboard_prompt import prompt_panel, margin
+    requested, plots, layout = prompt_panel(data)
+    prefix = f"view{st.session_state.dp_view_revision}_"
+    if requested:
+        kpis = (requested + [x for x in kpis if x not in requested])[:5]
+    if plots:
+        specs = ([x[:3] for x in plots] + [x for x in specs if x not in [p[:3] for p in plots]])[:6]
     title = st.text_input("Dashboard title", "Performance overview")
     a, b, c = st.columns(3)
-    n = a.selectbox("KPI cards", range(1, len(kpis)+1), index=min(2, len(kpis)-1))
-    count = b.selectbox("Charts", range(1, len(specs)+1), index=min(1, len(specs)-1))
-    width = c.selectbox("Charts per row", [1, 2, 3], index=1)
+    n = a.selectbox("KPI cards", range(1, len(kpis)+1), index=len(requested)-1 if requested else min(2, len(kpis)-1), key=prefix+"dp_layout_cards")
+    count = b.selectbox("Charts", range(1, len(specs)+1), index=len(plots)-1 if plots else min(1, len(specs)-1), key=prefix+"dp_layout_charts")
+    width = c.selectbox("Charts per row", [1, 2, 3], index=layout-1, key=prefix+"dp_layout_width")
 
     def measure(key, suggestion):
         left, right = st.columns(2)
@@ -145,32 +152,42 @@ def render_builder(data, cleaning):
         ops = ["Rows", "Distinct"]
         if field in numeric:
             ops = ["Sum", "Mean", "Min", "Max"] + ops
+        if field == suggested and calculation == "Margin":
+            ops.append("Margin")
         default = ops.index(calculation) if field == suggested else 0
         op = right.selectbox("Calculation", ops, index=default, key=key+"op")
+        if op == "Margin":
+            return field, op, "Profit margin"
         return field, op, "Row count" if op == "Rows" else f"{op} · {field}"
 
     cards, charts = [], []
     with st.expander("Configure KPI cards"):
         for i in range(n):
-            key = f"dp_card{i}"
+            key = prefix + f"dp_card{i}"
             field, op, label = measure(key, kpis[i])
             name = st.text_input(f"Card {i+1} label", placeholder=label, key=key+"name")
-            result = calculate(data[field], op)
+            result = margin(data) if op == "Margin" else calculate(data[field], op)
             value = "—" if result is None else (f"{result:,}" if op in ("Rows", "Distinct") else f"{result:,.2f}")
+            if op == "Margin" and result is not None:
+                value += "%"
             cards.append((name.strip() or label, value))
     with st.expander("Configure charts"):
         for i in range(count):
-            key = f"dp_chart_builder{i}"
+            key = prefix + f"dp_chart_builder{i}"
             st.write(f"Chart {i+1}")
             field, op, label = measure(key, specs[i])
             left, right = st.columns(2)
             group = left.selectbox("Group by", fields, index=fields.index(specs[i][2]), key=key+"group")
-            kind = right.selectbox("Chart type", ["Columns", "Horizontal bars", "Doughnut"], index=i % 2, key=key+"type")
+            kind = right.selectbox("Chart type", ["Columns", "Horizontal bars", "Doughnut"], index=["Columns", "Horizontal bars", "Doughnut"].index(plots[i][3]) if i < len(plots) else i % 2, key=key+"type")
             values = breakdown(data, group, field, op)
             if values.empty:
                 st.warning("No usable values for this chart.")
                 continue
             caption = f"{label} by {group}"
+            if requested or plots:
+                ties = int(values.eq(values.iloc[0]).sum())
+                leader = str(values.index[0]) if ties == 1 else f"{ties} tied groups"
+                caption += f" · Highest value for {leader} ({values.iloc[0]:,.2f})"
             if len(values) > 20:
                 caption += f" · Top 20 of {len(values):,} groups"
                 if kind == "Doughnut":
@@ -180,6 +197,9 @@ def render_builder(data, cleaning):
                 charts.append((caption, figure(values.head(20), kind, colours[i % 4:] + colours[:i % 4])))
             except ValueError as exc:
                 st.warning(str(exc))
+    if requested or plots:
+        st.caption(f"Prompt requested {len(requested)} KPI cards and {len(plots)} charts. "
+                   f"Displaying {len(cards)} KPI cards and {len(charts)} charts.")
     if len(charts) < count:
         st.warning("Some charts are omitted. Open Configure charts to review them.")
     scope = " · ".join([f"{len(data):,} rows", "Cleaned" if cleaning else "Original"] +
@@ -193,7 +213,7 @@ def render_builder(data, cleaning):
             row = st.columns(width)
         with row[i % width]:
             st.text(name)
-            st.plotly_chart(fig, theme=None, width="stretch", key=f"dp_built{i}")
+            st.plotly_chart(fig, theme=None, width="stretch", key=prefix+f"dp_built{i}")
     st.caption("Offline HTML includes displayed group labels, values and filters. Review before sharing.")
     st.download_button("Download dashboard (HTML)", lambda: export(title, scope, cards, charts, width, colours[0]).encode(),
                        "DataPilot_dashboard.html", "text/html", on_click="ignore")
