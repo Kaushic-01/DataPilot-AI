@@ -54,10 +54,27 @@ def predict(y, horizon):
 
 
 def scores(actual, estimate):
-    errors = np.asarray(estimate) - np.asarray(actual)
+    actual = np.asarray(actual, dtype=float)
+    errors = np.asarray(estimate) - actual
+    valid = actual != 0
+    mape = np.abs(errors[valid] / actual[valid]).mean() * 100 if valid.any() else np.nan
     denominator = np.abs(actual).sum()
     return {"MAE": np.abs(errors).mean(), "RMSE": np.sqrt(np.mean(errors**2)),
+            "MAPE (%)": mape, "MAPE count": int(valid.sum()),
             "WAPE (%)": 100*np.abs(errors).sum()/denominator if denominator else np.nan}
+
+
+def required_months(horizon):
+    return MIN_TRAIN + horizon + MIN_ORIGINS - 1
+
+
+def lead_errors(results):
+    winner = results["Model comparison"].Model.iloc[0]
+    return pd.DataFrame([
+        {"Months ahead": lead, "Windows": len(group), **scores(group.Actual, group[winner]),
+         "Bias": (group[winner] - group.Actual).mean()}
+        for lead, group in results["Validation"].groupby("Lead")
+    ])
 
 
 def evaluate(series, horizon):
@@ -69,7 +86,7 @@ def evaluate(series, horizon):
         raise ValueError("Provide consecutive monthly totals.")
     if not np.isfinite(y).all():
         raise ValueError("Missing or invalid monthly totals. Review gaps or filters before forecasting.")
-    minimum = MIN_TRAIN + horizon + MIN_ORIGINS - 1
+    minimum = required_months(horizon)
     if len(y) < minimum:
         raise ValueError(f"Need {minimum} months for this horizon. You have {len(y)}. "
                          "Use more history or a shorter horizon.")
@@ -130,19 +147,19 @@ def workbook(results, settings):
     return buf.getvalue()
 
 
-def figure(results):
+def figure(results, colours=("#007F86", "#659BE5", "#EFA845")):
     import plotly.graph_objects as go
     history, future = results["History"], results["Forecast"]
     fig = go.Figure()
     for column in ["Upper", "Lower"]:
         fig.add_scatter(x=future.Month, y=future[column], name=column, mode="lines+markers",
-                        line=dict(color="#659BE5", width=1, dash="dot"),
+                        line=dict(color=colours[1], width=1, dash="dot"),
                         fill="tonexty" if column == "Lower" else None,
                         fillcolor="rgba(84,153,239,0.18)")
-    fig.add_scatter(x=history.Month, y=history.Actual, name="Actual", line_color="#23AD99")
+    fig.add_scatter(x=history.Month, y=history.Actual, name="Actual", line_color=colours[0])
     fig.add_scatter(x=[history.Month.iloc[-1], *future.Month],
                     y=[history.Actual.iloc[-1], *future.Forecast], name="Forecast",
-                    mode="lines+markers", line=dict(color="#EFA845", dash="dash"))
+                    mode="lines+markers", line=dict(color=colours[2], dash="dash"))
     fig.update_xaxes(type="date", tickformat="%b %Y")
     fig.update_layout(height=410, hovermode="x unified", margin=dict(t=15),
                       legend=dict(orientation="h", y=-.2))
@@ -188,6 +205,19 @@ def render_forecast(active, cleaned):
             return
         st.caption(f"Using {len(series)} calendar months through {series.index[-1]}. "
                    "Check for missing days. Missing months are never filled with zero.")
+        gaps = series.index[~np.isfinite(series.to_numpy(dtype=float))]
+        if len(gaps):
+            st.warning(f"{len(gaps)} missing or invalid months. First gaps include " +
+                       ", ".join(map(str, gaps[:6])) + ". Check the source or filters.")
+            return
+        needed = required_months(horizon)
+        if len(series) < needed:
+            maximum = len(series) - required_months(1) + 1
+            advice = (f"Reduce Months ahead to {maximum} or less." if maximum > 0 else
+                      f"Use at least {required_months(1)} consecutive months for a one-month forecast.")
+            st.info(f"A {horizon}-month forecast needs {needed} months. You have {len(series)}. " + advice)
+            return
+        st.caption(f"History check passed · {needed} months required for this horizon.")
         key = (tuple(series.index.astype(str)), tuple(series.values), horizon, str(date), str(metric), cleaned, filtered)
         if st.button("Compare models and forecast", type="primary"):
             with st.spinner("Testing forecasts against later months"):
@@ -205,7 +235,13 @@ def render_forecast(active, cleaned):
     a.metric("Lowest validation MAE", best.Model)
     b.metric(f"Forecast · {future.Month.iloc[0]}", f"{future.Forecast.iloc[0]:,.2f}")
     c.metric("Validation MAE", f"{best.MAE:,.2f}")
-    st.plotly_chart(figure(result), width="stretch")
+    from tools.colour_theme import palette
+    st.plotly_chart(figure(result, palette()), width="stretch")
+    baseline = result["History"].Actual.iloc[-horizon:].sum()
+    total = future.Forecast.sum()
+    st.text(f"Forecast total for {future.Month.iloc[0]} through {future.Month.iloc[-1]} is {total:,.2f}. "
+            f"The previous {horizon} months totalled {baseline:,.2f} (difference {total-baseline:+,.2f}).")
+    st.caption("Adjacent periods can have different seasonal patterns. The difference is a projection.")
     st.caption(BAND_NOTE + " Values are unconstrained and can be negative.")
     st.dataframe(future.round(2), hide_index=True, width="stretch")
     st.subheader("Model comparison")
@@ -215,7 +251,22 @@ def render_forecast(active, cleaned):
     st.dataframe(result["Model comparison"].round(2), hide_index=True, width="stretch")
     st.caption("MAE is the average absolute error. RMSE gives larger errors more weight. WAPE divides absolute "
                "errors by total absolute actuals and is blank for a zero denominator. These are model selection scores.")
+    st.caption("MAPE averages absolute percentage errors for nonzero actuals only. MAPE count shows how many predictions qualify. Small actuals can inflate MAPE.")
+    diagnostics = lead_errors(result)
+    st.subheader("Accuracy by months ahead")
+    st.caption("Each row evaluates the selected model at one forecast distance. Positive bias means overprediction on average.")
+    st.dataframe(diagnostics.round(2), hide_index=True, width="stretch")
     with st.expander("Review backtests and assumptions"):
+        import plotly.graph_objects as go
+        lead = st.selectbox("Months ahead to inspect", range(1, horizon + 1))
+        back = result["Validation"]
+        sample = back[back.Lead == lead]
+        plot = go.Figure()
+        for column, colour in zip(["Actual", best.Model], palette()):
+            plot.add_scatter(x=sample.Target, y=sample[column], name=column,
+                             mode="lines+markers", line_color=colour)
+        plot.update_layout(height=320, hovermode="x unified", xaxis_title="Validation month")
+        st.plotly_chart(plot, width="stretch")
         st.write("Training starts with at least 24 months. The naive model repeats the last total. "
                  "Seasonal naive repeats the same month last year. Damped Holt smooths level and trend. "
                  "Random Forest uses lagged values, rolling means and month cycles, feeding predictions into later steps.")
@@ -224,6 +275,7 @@ def render_forecast(active, cleaned):
                 "Training through": str(series.index[-1]), "Winner": best.Model, "Selection": "Lowest rolling MAE",
                 "Cutoffs": origins, "Cleaned": cleaned, "Dashboard filters used": filtered,
                 "First month omitted": skip_first, "Last month omitted": skip_last, "Uncertainty": BAND_NOTE}
-    st.download_button("Download forecast workbook", workbook(result, settings),
+    settings["Error by lead"] = "Selected model. Bias = forecast minus actual. MAPE excludes zeros."
+    st.download_button("Download forecast workbook", workbook({**result, "Error by lead": diagnostics}, settings),
                        "DataPilot_Forecast.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                        on_click="ignore")

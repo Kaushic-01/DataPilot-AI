@@ -10,7 +10,7 @@ import pandas as pd
 from tools.dashboard_filters import selected_rows
 from tools.data_analysis import get_numeric_data
 
-FREQ = {"Daily": "D", "Weekly": "W-SUN", "Monthly": "M", "Yearly": "Y"}
+FREQ = {"Daily": "D", "Weekly": "W-SUN", "Monthly": "M", "Quarterly": "Q-DEC", "Yearly": "Y"}
 
 
 def candidates(df):
@@ -67,6 +67,9 @@ def periods(rows, frequency, operation, window):
     if frequency == "Monthly":
         out["MoM (%)"] = growth(out.Value, 1)
         out["YoY (%)"] = growth(out.Value, 12)
+    elif frequency == "Quarterly":
+        out["QoQ (%)"] = growth(out.Value, 1)
+        out["YoY (%)"] = growth(out.Value, 4)
     return out
 
 
@@ -132,7 +135,7 @@ def export(view, monthly, profile, settings):
                 ws.set_column(1, 1, 65)
             ws.autofilter(0, 0, len(table), len(table.columns)-1)
             for j, col in enumerate(table):
-                if col in ("Value", "Moving average", "MoM (%)", "YoY (%)", "Index") and title != "Settings":
+                if col in ("Value", "Moving average", "MoM (%)", "QoQ (%)", "YoY (%)", "Index") and title != "Settings":
                     fmt = '#,##0.00' + ('"%"' if "(%)" in col else '')
                     ws.set_column(j, j, 22, writer.book.add_format({"num_format": fmt}))
     return buf.getvalue()
@@ -179,15 +182,21 @@ def render_series(active, cleaned):
     st.caption("Weeks run Monday to Sunday. Missing periods stay blank. Calendar periods may be incomplete.")
     if start.day != 1 or end.day != calendar.monthrange(end.year, end.month)[1]:
         st.warning("The observed date range starts or ends partway through a month. Check coverage before comparing growth.")
-    last = monthly.iloc[-1]
-    st.subheader("Latest calendar month · " + last.Period)
-    for box, name, value in zip(st.columns(3), [f"{operation} of {label(metric)}", "Month over month", "Year over year"],
-                                [num(last.Value), num(last["MoM (%)"], "%"), num(last["YoY (%)"], "%")]):
+    quarterly = frequency == "Quarterly"
+    last = (view if quarterly else monthly).iloc[-1]
+    unit, change = ("quarter", "QoQ (%)") if quarterly else ("month", "MoM (%)")
+    st.subheader(f"Latest calendar {unit} · {last.Period}")
+    labels = [f"{operation} of {label(metric)}", f"{unit.title()} over {unit}", "Year over year"]
+    for box, name, value in zip(st.columns(3), labels,
+                                [num(last.Value), num(last[change], "%"), num(last["YoY (%)"], "%")]):
         box.metric(name, value)
-    st.caption("Growth uses the preceding calendar month and the same month one year earlier. Missing or nonpositive bases show N/A.")
+    st.caption(f"Growth compares the preceding {unit} and the same {unit} last year. Missing or nonpositive bases show N/A.")
+    if quarterly and not rows.date.max().is_quarter_end:
+        st.warning("The latest quarter may be incomplete. Check coverage before interpreting growth.")
+    from tools.colour_theme import palette
     st.subheader(f"{frequency} trend")
     fig = px.line(view, x="Period", y=["Value", "Moving average"],
-                  color_discrete_sequence=["#23AD99", "#EFA845"],
+                  color_discrete_sequence=palette()[::2],
                   labels={"value": f"{operation} of {label(metric)}", "variable": "Series"})
     fig.update_xaxes(type="category", nticks=12)
     fig.update_traces(connectgaps=False, mode="lines+markers" if len(view) < 80 else "lines")
