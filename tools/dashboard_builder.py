@@ -255,3 +255,5 @@ def render_builder(data, cleaning):
     st.caption("Offline HTML includes displayed group labels, values and filters. Review before sharing.")
     st.download_button("Download dashboard (HTML)", lambda: export(title, scope, cards, charts, width, colours[0]).encode(),
                        "DataPilot_dashboard.html", "text/html", on_click="ignore")
+    from tools.dashboard_executive import executive_panel
+    executive_panel(data, title, scope, cards, charts, colours[0], count)
