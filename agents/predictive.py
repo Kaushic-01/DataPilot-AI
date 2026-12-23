@@ -59,7 +59,30 @@ def prepare(df, cols, numbers):
     return x
 
 
-def train(df, target, cols, task):
+def suggest_task(series):
+    values = series.astype("string").str.strip().replace("", pd.NA).dropna()
+    if values.nunique() < 2:
+        raise ValueError("Select a target with at least two observed values.")
+    if values.nunique() <= 10:
+        return CLASS, "Up to ten distinct values. Choose regression for measured quantities."
+    if pd.to_numeric(values, errors="coerce").notna().all():
+        return REG, "More than ten numeric values. Check that this is a measurement, not an identifier."
+    raise ValueError("Choose a numeric measure or a target with up to ten classes.")
+
+
+def configurations(classification, tune):
+    settings = {
+        "Decision tree": [{"max_depth": 5}, {"min_samples_leaf": 8}],
+        "Random forest": [{"min_samples_leaf": 4}],
+        "Gradient boosting": [{"learning_rate": .05, "max_depth": 2}],
+    } if tune else {}
+    if tune and classification:
+        settings["Logistic regression"] = [{"C": .1}, {"C": 10.0}]
+    return settings
+
+
+def train(df, target, cols, task, tune=False):
+    from sklearn.base import clone
     classification = task == CLASS
     if task not in (CLASS, REG) or not 1 <= len(cols) <= 25 or not set(cols) <= set(candidates(df, target)):
         raise ValueError("Choose 1–25 eligible predictors and exclude the target.")
@@ -118,16 +141,21 @@ def train(df, target, cols, task):
                   "Gradient boosting": GradientBoostingRegressor(n_estimators=50, **opts)}
         folds = KFold(3, shuffle=True, **opts)
         metric, scoring = "MAE", "neg_mean_absolute_error"
-    scores = []
+    grid = configurations(classification, tune)
+    scores, choices = [], {}
     with threadpool_limits(limits=1):
         for name, model in models.items():
-            values = cross_val_score(make_pipeline(prep, model), a, u, scoring=scoring,
-                                     cv=folds, error_score="raise")
-            scores.append([name, values.mean() * (1 if classification else -1), values.std()])
-        board = pd.DataFrame(scores, columns=["Model", metric, "Fold SD"]).sort_values(
+            for params in [{}] + grid.get(name, []):
+                variant = clone(model).set_params(**params)
+                setting = ", ".join(f"{k}={v}" for k, v in params.items()) or "Standard"
+                choices[name, setting] = variant
+                values = cross_val_score(make_pipeline(prep, variant), a, u, scoring=scoring,
+                                         cv=folds, error_score="raise")
+                scores.append([name, values.mean() * (1 if classification else -1), values.std(), setting])
+        board = pd.DataFrame(scores, columns=["Model", metric, "Fold SD", "Setting"]).sort_values(
             metric, ascending=not classification, kind="stable").reset_index(drop=True)
         winner = board.Model.iloc[0]
-        pipe = make_pipeline(prep, models[winner]).fit(a, u)
+        pipe = make_pipeline(prep, choices[winner, board.Setting.iloc[0]]).fit(a, u)
         pred = pipe.predict(b)
     baseline = np.repeat(u.mode().iloc[0] if classification else u.median(), len(v))
     if classification:
@@ -176,23 +204,34 @@ def render_predictive(df, source):
             "repeated predictor/target combinations are excluded.")
     st.caption("Use independent observations. Random splits are unsuitable for time series or repeated "
                "customers. Remove IDs, outcome proxies and any fields unavailable at prediction time.")
-    task = st.radio("Problem", [CLASS, REG], horizontal=True)
     target = st.selectbox("Target to predict", df.columns.tolist(), index=None)
     if target is None:
         return
+    try:
+        suggested, reason = suggest_task(df[target])
+    except ValueError as exc:
+        st.info(str(exc))
+        return
+    st.caption(f"Suggested task · {suggested}. {reason}")
+    task = st.radio("Problem", [CLASS, REG], index=int(suggested == REG), horizontal=True,
+                    key=f"problem_{source}_{target}")
     available = candidates(df, target)
     cols = st.multiselect("Predictors available before the outcome", available, default=available[:25],
                           max_selections=25, key=f"features_{source}_{target}")
     st.caption("Common identifiers, dates, constants, exact target copies and text fields with more "
                "than 40 values are hidden. Review the remaining predictors for leakage.")
-    key = (source, task, target, tuple(cols))
+    tune = st.checkbox("Tune hyperparameters", help="Compare extra settings within the training data. This takes longer.")
+    if tune:
+        size = 4 + sum(map(len, configurations(task == CLASS, True).values()))
+        st.caption(f"{size} configurations · 3 folds each · same 20% test split reserved for evaluation.")
+    key = (source, task, target, tuple(cols), tune)
     if st.session_state.get("dp_fit_key") != key:
         st.session_state.pop("dp_fit", None)
     if st.button("Compare models", disabled=not cols):
         st.session_state.pop("dp_fit", None)
         try:
             with st.spinner("Comparing four models with three training folds…"):
-                st.session_state.dp_fit = train(df, target, cols, task)
+                st.session_state.dp_fit = train(df, target, cols, task, tune=tune)
                 st.session_state.dp_fit_key = key
         except ValueError as exc:
             st.warning(str(exc))
@@ -204,6 +243,13 @@ def render_predictive(df, source):
     st.caption(f"{result['training']} training rows · {len(test)} test rows · "
                f"{result['missing']} missing labels · {result['removed']} repeated examples removed")
     st.caption("Highest mean macro F1 wins." if task == CLASS else "Lowest mean absolute error wins.")
+    st.text("Winning configuration · " + board.Setting.iloc[0])
+    if tune:
+        standard = board.loc[board.Setting == "Standard"].iloc[0, 1]
+        delta = abs(standard - board.iloc[0, 1])
+        unit = "macro F1" if task == CLASS else "MAE"
+        st.caption(f"Improvement over the best standard configuration · {delta:.4f} {unit} on training folds. "
+                   "Other parameters retain their standard settings. Confirm performance on unseen data.")
     st.dataframe(board, hide_index=True)
     from agents.evaluation import decision, enrich, render_details
     positive, threshold = decision(result, task, key)
