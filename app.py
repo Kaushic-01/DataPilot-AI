@@ -119,7 +119,7 @@ h1,h2,h3 {letter-spacing:-.025em}
 
 SECTIONS = {
     "Overview & data": ["Dashboard", "Data explorer", "Data profiling", "Data cleaning"],
-    "Analysis & charts": ["Analytics", "Visual studio", "Time series", "Anomaly detection"],
+    "Analysis & charts": ["Analytics", "Visual studio", "Time series", "Anomaly detection", "Business analytics"],
     "Models": ["Forecasting", "Customer segmentation", "Predictive analytics"],
     "SQL & AI": ["SQL workspace", "AI analyst"],
     "Reports & settings": ["Report centre", "Settings"],
@@ -718,6 +718,9 @@ try:
     elif page=="Time series":
         from agents.time_series import render_series
         render_series(analysis_df, apply_cleaning)
+    elif page=="Business analytics":
+        from agents.business import render_business
+        render_business(analysis_df, apply_cleaning)
     elif page=="Anomaly detection":
         from agents.anomaly_agent import render_anomalies
         render_anomalies(analysis_df, apply_cleaning)

@@ -21,7 +21,7 @@ def test_sample_navigation():
             assert not app.exception and not app.error, page
             assert page in [title.value for title in app.title]
             visited.append(page)
-    assert len(set(visited)) == len(visited) == 15
+    assert len(set(visited)) == len(visited) == 16
 
 
 def test_exit_demo_from_settings():
