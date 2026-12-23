@@ -341,7 +341,16 @@ with st.sidebar:
         page = st.radio("Navigation", SECTIONS[section], label_visibility="collapsed")
     joining = st.checkbox("Join datasets", key="dp_join_mode",
                           help="Switching source modes clears current results. Save exports first.")
-    if joining:
+    db_mode = not joining and st.checkbox("Use database", key="dp_database_mode",
+        help="Switching sources or refreshing clears results. Save exports first.")
+    if not db_mode:
+        state.pop("db_snapshot", None)
+        state.pop("db_catalog", None)
+    if db_mode:
+        from database.sources import picker
+        db_result = picker(st)
+        uploaded_file = None
+    elif joining:
         files = st.file_uploader("Tables to join", type=["csv", "xlsx"], accept_multiple_files=True)
         uploaded_file = None
     else:
@@ -375,7 +384,7 @@ if "demo_mode" not in st.session_state:
     st.session_state.demo_mode = False
 
 
-if joining:
+if joining or db_mode:
     state.demo_mode = False
 
 # Prioritise user-uploaded files
@@ -412,6 +421,16 @@ if st.session_state.demo_mode and uploaded_file is None:
 source = None
 if uploaded_file is not None:
     source = (uploaded_file.name, hashlib.sha256(uploaded_file.getbuffer()).hexdigest())
+if db_mode:
+    if db_result is None:
+        if state.get("source_id") is not None:
+            reset_workspace()
+        st.info("Choose a connection and click Load or refresh table in the sidebar.")
+        st.stop()
+    from types import SimpleNamespace
+    table_name, merged, token = db_result
+    uploaded_file = SimpleNamespace(name=f"Database · {table_name}")
+    source = (uploaded_file.name, token)
 if joining:
     from tools.relationships import builder, export
     from types import SimpleNamespace
@@ -528,7 +547,7 @@ if uploaded_file is None:
     st.stop()
 
 try:
-    df = merged.copy() if joining else read_upload(state, source, uploaded_file, load_data)
+    df = merged.copy() if joining or db_mode else read_upload(state, source, uploaded_file, load_data)
     if df.empty:
         st.warning("This file has no data rows.")
         st.stop()
