@@ -36,6 +36,16 @@ def show_table(data, **kwargs):
     return st.dataframe(data, **kwargs)
 
 
+def chart_ink(colour):
+    """Choose the higher contrast text colour for a hex fill."""
+    if not isinstance(colour, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
+        return None
+    rgb = [int(colour[i:i+2], 16) / 255 for i in (1, 3, 5)]
+    linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055)**2.4 for v in rgb]
+    luminance = sum(v*w for v, w in zip(linear, (.2126, .7152, .0722)))
+    return "#FFFFFF" if luminance < .179 else "#000000"
+
+
 def style_chart(fig):
     from tools.colour_theme import palette
     colours = palette() + PALETTE[4:]
@@ -162,7 +172,7 @@ def style_chart(fig):
                 trace.textposition = "auto"
 
                 trace.insidetextfont = dict(
-                    color="#111827",
+                    color=chart_ink(color) if isinstance(trace.marker.color, str) else None,
                     size=13
                 )
 
@@ -182,7 +192,8 @@ def style_chart(fig):
             trace.textposition = "auto"
 
             trace.insidetextfont = dict(
-                color="#111827",
+                color=[chart_ink(colours[i % len(colours)]) for i in
+                       range(len(trace.values) if trace.values is not None else len(colours))],
                 size=13
             )
 

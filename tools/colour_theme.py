@@ -30,7 +30,19 @@ def choose_colour():
     }}
     [data-testid="stMain"] h1 {{
       background:linear-gradient(110deg,{a},{b});color:white;
-      border-radius:18px;padding:1.2rem 1.5rem;line-height:1.22;
+      border-radius:14px;padding:.72rem 1.1rem;line-height:1.22;
+      font-size:clamp(1.55rem,2.5vw,2.15rem);
+    }}
+    [data-testid="stMain"] [data-testid="stMetricValue"] > div {{
+      white-space:normal;overflow-wrap:anywhere;
+    }}
+    [data-testid="stSidebar"] .st-key-dp_nav [role="radiogroup"] label {{
+      width:100%;padding:.2rem .55rem;
+    }}
+    @media(max-width:720px) {{
+      [data-testid="stMain"] [data-testid="stMetric"] {{padding:.55rem .75rem}}
+      [data-testid="stMain"] [data-testid="stMetricValue"] {{font-size:1.4rem}}
+
     }}
     [data-testid="stMain"] h1 * {{color:white}}
     [data-testid="stMain"] .kicker {{color:inherit}}

@@ -100,11 +100,10 @@ def render_dashboard_filters(df):
         return df
     previous = state.get("dp_selection", {})
     selection = {}
-    with st.container(border=True):
-        header, reset = st.columns([4, 1])
-        header.subheader("Dashboard filters")
+    with st.expander("Dashboard filters", expanded=False, icon=":material/filter_alt:"):
+        hint, reset = st.columns([3, 1], vertical_alignment="center")
+        hint.caption("Selections also carry over to Report centre.")
         reset.button("Reset filters", on_click=clear_selection, width="stretch")
-        st.caption("Selections also carry over to Report centre.")
         for i, col in enumerate(cols):
             if i % 4 == 0:
                 boxes = st.columns(min(4, len(cols) - i))
@@ -115,15 +114,18 @@ def render_dashboard_filters(df):
             values = boxes[i % 4].multiselect(label(col), options, key=key, placeholder="All")
             if values:
                 selection[col] = list(values)
-        if previous != selection:
-            state.exports = {}
-            state.pop("dp_summary", None)
-        state.dp_selection = selection
-        filtered = selected_rows(df, selection)
-        count = len(selection)
-        if count:
-            st.info(f"Showing {len(filtered):,} of {len(df):,} records ({len(filtered)/len(df):.1%})"
-                    f" · {count} active filter{'s' if count != 1 else ''}")
-        else:
-            st.caption(f"Showing all {len(df):,} available records.")
+    if previous != selection:
+        state.exports = {}
+        state.pop("dp_summary", None)
+    state.dp_selection = selection
+    filtered = selected_rows(df, selection)
+    count = len(selection)
+    if count:
+        st.info(f"Showing {len(filtered):,} of {len(df):,} records ({len(filtered)/len(df):.1%})"
+                f" · {count} active filter{'s' if count != 1 else ''}")
+        st.text("  ·  ".join(f"{label(k)} — {', '.join(v[:3])}" +
+                            (f" (+{len(v)-3})" if len(v)>3 else "")
+                            for k, v in selection.items()))
+    else:
+        st.caption(f"Showing all {len(df):,} available records.")
     return filtered

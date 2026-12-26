@@ -99,7 +99,7 @@ st.set_page_config(page_title="DataPilot AI | Intelligent Analytics", page_icon=
 st.markdown("""
 <style>
 [data-testid="stMainBlockContainer"] {max-width:1560px;padding:4rem clamp(1rem,4vw,4rem) 3rem}
-[data-testid="stSidebarUserContent"] {padding-top:1.2rem}
+[data-testid="stSidebarUserContent"] {padding-top:.25rem}
 .st-key-dp_nav [role="radiogroup"] label {padding:.28rem .55rem;border-radius:8px}
 .st-key-dp_nav [role="radiogroup"] label:hover {background:#8094af18}
 .st-key-dp_nav [role="radiogroup"] label:has(input:checked) {background:#23ad9926;box-shadow:inset 3px 0 #23ad99}
@@ -336,9 +336,25 @@ def reports(data, name, cleaned, original):
 
 with st.sidebar:
     st.subheader(":material/analytics: DataPilot AI")
-    section = st.selectbox("Workspace", list(SECTIONS), key="dp_section")
-    with st.container(key="dp_nav"):
-        page = st.radio("Navigation", SECTIONS[section], label_visibility="collapsed")
+    compact = st.toggle("Quick navigation", key="dp_quick",
+                        help="Search all 16 pages in one menu.")
+    if compact:
+        pages = {item: group for group, items in SECTIONS.items() for item in items}
+        page = st.selectbox("Go to page", list(pages),
+                            index=list(pages).index(state.get("dp_last_page", "Dashboard")),
+                            key="dp_jump")
+        section = pages[page]
+    else:
+        if "dp_section" not in state and "dp_last_page" in state:
+            state.dp_section = next(group for group, items in SECTIONS.items()
+                                    if state.dp_last_page in items)
+            state.dp_page = state.dp_last_page
+        section = st.selectbox("Workspace", list(SECTIONS), key="dp_section")
+        if state.get("dp_page") not in SECTIONS[section]:
+            state.dp_page = SECTIONS[section][0]
+        with st.container(key="dp_nav"):
+            page = st.radio("Navigation", SECTIONS[section], key="dp_page", label_visibility="collapsed")
+    state.dp_last_page = page
     joining = st.checkbox("Join datasets", key="dp_join_mode",
                           help="Switching source modes clears current results. Save exports first.")
     db_mode = not joining and st.checkbox("Use database", key="dp_database_mode",
@@ -558,7 +574,7 @@ try:
         state.recipe=defaults.copy()
         clear_selection()
         clear_memory()
-    st.caption(section)
+    st.caption(f"{section}  /  {page}")
     st.title(page)
     if page=="Data cleaning":
         st.caption("Save changes to apply them across the workspace. The uploaded file stays intact.")
