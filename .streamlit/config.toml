@@ -5,6 +5,7 @@ showErrorDetails = "none"
 gatherUsageStats = false
 
 [server]
+maxUploadSize = 25
 enableCORS = true
 enableXsrfProtection = true
 

@@ -1,21 +1,7 @@
 import pandas as pd
 
 
-# Function 1: Load the dataset
-def load_data(file):
-
-    file_name = file.name.lower()
-
-    if file_name.endswith(".csv"):
-        df = pd.read_csv(file)
-
-    elif file_name.endswith(".xlsx"):
-        df = pd.read_excel(file)
-
-    else:
-        raise ValueError("Unsupported file format")
-
-    return df
+from tools.upload_limits import read_frame as load_data
 
 
 # Function 2: Understand the dataset

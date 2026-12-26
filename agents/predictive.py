@@ -1,6 +1,7 @@
 """Supervised learning for independent tabular observations."""
 from io import BytesIO
 import re
+from tools.upload_limits import UploadError, read_frame
 
 import numpy as np
 import pandas as pd
@@ -280,13 +281,15 @@ def render_predictive(df, source):
     file = st.file_uploader("New observations", type=["csv", "xlsx"], key="dp_new_" + source)
     if file is not None:
         try:
-            reader = pd.read_csv if file.name.lower().endswith(".csv") else pd.read_excel
-            frame = reader(BytesIO(file.getvalue()))
+            frame = read_frame(file)
             out, unknown = predict(result, frame)
             if task == CLASS:
                 from agents.evaluation import probabilities
                 x = prepare(frame, result["cols"], result["nums"])
                 out = probabilities(result["model"], x, out, positive, threshold)
+        except UploadError as exc:
+            st.warning(str(exc))
+            return
         except Exception:
             st.warning("Cannot score this file. Check predictor names, data types and file format.")
             return

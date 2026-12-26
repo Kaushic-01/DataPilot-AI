@@ -19,9 +19,8 @@ def suggestions(left, right):
 
 
 def read_table(file):
-    file.seek(0)
-    reader = pd.read_csv if file.name.lower().endswith(".csv") else pd.read_excel
-    data = reader(file, dtype="string", keep_default_na=False, nrows=LIMIT+1)
+    from tools.upload_limits import read_frame
+    data = read_frame(file, dtype="string", keep_default_na=False)
     if data.empty or len(data) > LIMIT or data.size > CELLS or len(data.columns) > 200:
         raise ValueError
     for c in data:

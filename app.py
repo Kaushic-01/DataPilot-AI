@@ -82,6 +82,7 @@ from tools.data_cleaning import (
 )
 
 from tools.session_data import read_upload
+from tools.upload_limits import UploadError, SIZE_HINT
 from tools.data_loader import (
     load_data,
     get_data_overview,
@@ -371,7 +372,7 @@ with st.sidebar:
         uploaded_file = None
     else:
         uploaded_file = st.file_uploader("Data source", type=["csv", "xlsx"],
-                                     help="CSV or the first worksheet of an Excel workbook.")
+                                     help="CSV or the first worksheet of an Excel workbook. " + SIZE_HINT)
     if LLM_PROVIDER == "groq":
         st.caption("AI uses Groq (cloud). AI requests may include questions, column names, "
                    "values and summaries. Remove sensitive data before using AI.")
@@ -450,6 +451,12 @@ if db_mode:
 if joining:
     from tools.relationships import builder, export
     from types import SimpleNamespace
+    if not 2 <= len(files) <= 5 or sum(f.size for f in files) > 20 * 1024**2:
+        state.pop("dp_join_result", None)
+        if state.get("source_id") is not None:
+            reset_workspace()
+        builder(files, "")
+        st.stop()
     identities = [(f.name, hashlib.sha256(f.getbuffer()).hexdigest()) for f in files]
     token = hashlib.sha256(repr(identities).encode()).hexdigest()
     saved = state.get("dp_join_result")
@@ -459,6 +466,9 @@ if joining:
             reset_workspace()
         try:
             builder(files, token)
+        except UploadError as exc:
+            st.warning(str(exc))
+            st.stop()
         except OverflowError:
             st.warning("Join too large. Reduce the number of rows or columns, or use more specific keys.")
             st.stop()
@@ -1889,5 +1899,7 @@ LIMIT 10;"""
                 state.dp_chat_errors = errors
                 st.rerun()
 
+except UploadError as exc:
+    st.error(str(exc))
 except Exception:
     st.error(f"Could not display {page}. Check the file format and selected columns.")
