@@ -2,9 +2,11 @@
 
 [![DataPilot CI](https://github.com/Kaushic-01/DataPilot-AI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kaushic-01/DataPilot-AI/actions/workflows/ci.yml)
 
-**An interactive analytics workspace for CSV and Excel data.** Investigate data quality, explore business metrics, compare predictive models and export reports. Optional AI tools translate questions into SQL and help interpret results.
+**An interactive analytics workspace for files and database snapshots.** Investigate data quality, explore business metrics, compare predictive models and export reports. Optional AI tools translate questions into SQL and help interpret results.
 
 **[Open live demo](https://datapilot-ai-kvvbymc9ga4ae7ymifajpr.streamlit.app/)** · [Run locally](#run-locally) · [Sample analysis](#why-did-sales-change) · [Model evaluation](#how-the-models-are-evaluated) · [Deployment guide](DEPLOYMENT.md)
+
+[Architecture](#architecture) · [Input limits](#input-limits-and-privacy) · [Release notes](RELEASE_NOTES.md)
 
 ## Why did sales change?
 
@@ -27,12 +29,54 @@ The repeated rows contribute 45,000 and 15,000. After removing them, the median 
 
 The sample is designed for cleaning and reporting. Use a longer monthly history for forecasting or a larger labelled dataset for predictive modelling.
 
+## Dashboard walkthrough
+
+![Office Supplies filter with two of eleven cleaned records and five KPI cards](docs/dashboard.webp)
+
+After the cleaning steps above, expand **Dashboard filters** and select **Office Supplies**. Two records remain. Sales of 33,000 and profit of 6,000 give a margin of 18.18%. The doughnut shows 100% because the filter leaves one category. Reset the filter to compare categories across the full dataset.
+
+![Sales and profit bars, share of filtered sales and category margin](docs/performance.webp)
+
+In **Dashboard Builder**, describe a layout or choose a template. Save a copy for this session or download its JSON for another visit. Layouts reuse the current data and filters. Review column names and labels before sharing.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[CSV or Excel] --> B[Upload checks and optional joins]
+    B --> D[Session dataset]
+    C[Read-only database snapshot] --> D
+    D --> E[Cleaning and filters]
+    E --> F[Dashboards and business analysis]
+    D --> G[Predictive modelling]
+    H[Question] --> I[Tool router]
+    I --> J[SQL agent]
+    I --> K[Chart and analysis tools]
+    J --> L[Session SQLite]
+    D --> L
+    J -. Optional .-> M[Ollama or Groq]
+    E --> K
+    L --> N[Results and downloads]
+    K --> N
+    F --> N
+    G --> N
+```
+
+SQL Workspace queries the session table named `dataset`. Refreshing a database snapshot replaces the working copy. Queries do not run against the original server. Check the source and filter indicators on each page before comparing results.
+
+## Input limits and privacy
+
+- Upload a UTF-8 CSV or the first sheet of an XLSX workbook. Each file may be up to 25 MiB, with up to 100,000 rows, 200 columns and 2 million cells. XLSX archives are limited to 100 MiB expanded and 2,000 parts.
+- Join 2–5 files totalling up to 20 MiB. Check key uniqueness and the output row count before adding sales across a join.
+- Try **Use database → SQLite demo → retail → Load or refresh table** without credentials. Private deployments can configure [SQLite, MySQL or PostgreSQL](DATABASE_SOURCES.md). Snapshots load up to 10,000 rows and 100 columns. A partial snapshot can change totals.
+- Keep private database connections off the public demo. Use synthetic data and review exports for customer identifiers. Cloud AI requests can include questions, field names, values and summaries.
+
 ## Explore the workspace
 
 | Workspace | What you can do |
 |---|---|
 | Overview & data | Inspect rows, profile distributions, check correlations, save cleaning choices and filter dashboard KPIs. |
-| Analysis & charts | Investigate margin changes, build Plotly charts, compare growth over time and flag anomalies using IQR, Z-scores or Isolation Forest. |
+| Analysis & charts | Investigate margin changes, build Plotly charts, compare growth over time and flag anomalies. Business analytics includes break-even scenarios, Pareto analysis, RFM and exception review. |
 | Models | Forecast monthly values, segment customers by purchasing behaviour and score new observations with a trained classifier or regressor. |
 | SQL & AI | Write SQL, ask questions in plain language and inspect generated queries alongside their results. |
 | Reports & settings | Export Excel and PDF reports, check model availability and clear chat history. |
@@ -82,7 +126,7 @@ Keep credentials out of Git. Cloud requests may include questions, column names,
 
 ## Engineering notes
 
-- [Streamlit application](app.py) manages navigation, cleaning choices and session state across 15 pages.
+- [Streamlit application](app.py) manages navigation, cleaning choices and session state across 16 pages.
 - [Session data](tools/session_data.py) caches one parsed dataset per session up to 32 MiB. Larger frames bypass this cache. Changing or removing the source clears dataset-specific results.
 - [Tool routing](agents/tool_router.py) and the [SQL agent](agents/sql_agent.py) connect natural-language questions to analysis tools and SQLite queries. The [provider adapter](agents/llm_provider.py) supports Groq and Ollama.
 - [Automated tests](tests/) cover cleaning, metrics, SQL, model evaluation, exports, privacy and navigation. The [CI workflow](.github/workflows/ci.yml) compiles the app, runs offline tests, checks dependencies and starts a local Streamlit server.
