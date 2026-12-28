@@ -66,19 +66,90 @@ def clear():
     st.session_state.clear()
     st.rerun()
 
+def profile(email, name, google=False):
+    from html import escape
+    label = name or email.partition('@')[0] or 'Member'
+    initials = ''.join(word[0] for word in label.split()[:2]).upper()
+    with st.sidebar:
+        st.markdown('<div style="background:linear-gradient(120deg,#6236BB,#205CC3);color:white;border-radius:50%;width:46px;text-align:center;line-height:46px;font-weight:700">'+escape(initials)+'</div>', unsafe_allow_html=True)
+        st.text(label)
+        st.text(email)
+        if st.button('Log out', key='_dp_logout'):
+            if google:
+                st.session_state.clear()
+                st.logout()
+                st.stop()
+            clear()
+
+
+def demo():
+    import pandas as pd
+    st.title('DataPilot AI · Retail demo')
+    st.caption('Illustrative sales data only. Explore how discounts and costs affect profit.')
+    if st.button('Exit demo'):
+        clear()
+    data = pd.DataFrame([
+        ('Furniture', 42000, 5600), ('Technology', 58000, 10900),
+        ('Office supplies', 32000, 4900), ('Technology', 26000, -850),
+        ('Furniture', 18000, -1250), ('Office supplies', 15000, 3100)
+    ], columns=['Category','Sales','Profit'])
+    choice = st.selectbox('Category', ['All', *data.Category.unique()])
+    if choice != 'All':
+        data = data[data.Category == choice].copy()
+    discount = st.slider('Additional discount (%)', 0, 25, 0)
+    reduction = data.Sales * discount / 100
+    data['Sales'] = data.Sales - reduction
+    data['Profit'] = data.Profit - reduction
+    st.caption('Volume and costs stay fixed. Each discount reduces both sales and profit.')
+    sales, profit = data.Sales.sum(), data.Profit.sum()
+    a,b,c = st.columns(3)
+    a.metric('Sales', f'{sales:,.0f}')
+    b.metric('Profit', f'{profit:,.0f}')
+    c.metric('Margin', f'{profit/sales:.2%}')
+    st.bar_chart(data.groupby('Category').sum(), color=['#6236BB','#205CC3'])
+    st.dataframe(data, hide_index=True)
+    st.stop()
+
+
 def require_login():
     state = st.session_state
+    try:
+        auth = st.secrets.get('auth', {})
+    except FileNotFoundError:
+        auth = {}
+    provider = auth.get('google', {})
+    ready = all([auth.get('cookie_secret'), auth.get('redirect_uri'),
+                 provider.get('client_id'), provider.get('client_secret'),
+                 provider.get('server_metadata_url')])
+    if ready and getattr(st.user, 'is_logged_in', False):
+        if st.user.get('exp', 0) <= time.time() or not st.user.get('email_verified'):
+            st.error('Google session expired or email unverified. Please sign out.')
+            if st.button('Sign out'):
+                state.clear()
+                st.logout()
+            st.stop()
+        profile(st.user.get('email',''), st.user.get('name',''), True)
+        return
     if state.get('_dp_until',0) > time.time():
-        if st.sidebar.button('Log out', key='_dp_logout'):
-            clear()
+        profile(state.get('_dp_email',''), '')
         return
     if '_dp_until' in state:
         clear()
+    if state.get('_dp_demo'):
+        demo()
+        st.stop()
     st.markdown('<style>'+CSS+'</style>',unsafe_allow_html=True)
     left,right=st.columns([1.08,1],gap='large')
     left.markdown(HERO,unsafe_allow_html=True)
     with right, st.container(key='dp_account'):
         st.markdown(INTRO,unsafe_allow_html=True)
+        if ready and st.button('Continue with Google',width='stretch'):
+            st.login('google')
+            st.stop()
+        if st.button('Try demo · Sample data',width='stretch'):
+            state.clear()
+            state['_dp_demo'] = True
+            st.rerun()
         try:
             key=st.secrets['FIREBASE_WEB_API_KEY']
         except (FileNotFoundError,KeyError):
@@ -120,6 +191,7 @@ def require_login():
                         if ttl<=0:
                             raise ValueError()
                         state.clear()
+                        state['_dp_email']=result.get('email',email)
                         state['_dp_until']=time.time()+ttl
                         st.rerun()
                 except HTTPError:
