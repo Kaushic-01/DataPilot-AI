@@ -97,6 +97,9 @@ import plotly.express as px
 
 st.set_page_config(page_title="DataPilot AI | Intelligent Analytics", page_icon=":material/analytics:",
                    layout="wide", initial_sidebar_state="expanded")
+from datapilot_login import require_login
+require_login()
+
 st.markdown("""
 <style>
 [data-testid="stMainBlockContainer"] {max-width:1560px;padding:4rem clamp(1rem,4vw,4rem) 3rem}
