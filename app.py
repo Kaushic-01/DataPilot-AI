@@ -339,7 +339,6 @@ def reports(data, name, cleaned, original):
 
 
 with st.sidebar:
-    st.subheader(":material/analytics: DataPilot AI")
     compact = st.toggle("Quick navigation", key="dp_quick",
                         help="Search all 16 pages in one menu.")
     if compact:

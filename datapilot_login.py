@@ -5,6 +5,12 @@ from urllib.error import HTTPError
 import streamlit as st
 
 CSS = """
+[data-testid=stHorizontalBlock]:has(.dp-story){align-items:center}
+.st-key-dp_google button p:before{content:"";display:inline-block;width:18px;height:18px;margin-right:10px;vertical-align:middle;background:url("https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg") center/contain no-repeat}
+.st-key-dp_demo_start button{background:#e7f7f4;border:1px solid #9adacc}
+.st-key-dp_account .st-key-dp_demo_start button p{color:#08665e;font-weight:600}
+@media(max-width:760px){.st-key-dp_account{padding:18px}.dp-story{padding:20px}.dp-demo{display:none}.dp-title{font-size:30px}.st-key-dp_account [role=tablist]{gap:10px}}
+
 [data-testid=stApp],body.preview{background:linear-gradient(125deg,#6236bb12,transparent 50%,#205cc30c),#fafbfd;color:#182443}
 [data-testid=stHeader]{background:transparent}
 [data-testid=stMainBlockContainer]{max-width:1190px;padding:clamp(4rem,10vh,8rem) 2rem}
@@ -68,26 +74,113 @@ def clear():
 
 def profile(email, name, google=False):
     from html import escape
-    label = name or email.partition('@')[0] or 'Member'
-    initials = ''.join(word[0] for word in label.split()[:2]).upper()
+    from urllib.parse import urlsplit
+    label = (name or '').strip() or email.partition('@')[0] or 'Member'
+    initials = ''.join(w[0] for w in label.split()[:2]).upper()
+    picture = st.user.get('picture', '') if google else ''
+    picture = picture or ''
+    url = urlsplit(picture)
+    allowed = url.scheme == 'https' and url.hostname == 'lh3.googleusercontent.com'
+    st.markdown("""
+    <style>
+    .st-key-dp_identity {background:#182443;border-radius:12px;padding:14px;}
+    .st-key-dp_identity :is(label, p, span, a, button, [data-testid="stText"]) {
+        color:#f7f9ff !important; -webkit-text-fill-color:#f7f9ff !important;
+        overflow-wrap:anywhere;
+    }
+    .st-key-dp_identity :is(button,a[data-testid]) {
+        background:#293c62 !important;border:1px solid #637ba2 !important;
+    }
+    .st-key-dp_identity button:hover {background:#205cc3 !important}
+    .st-key-dp_identity img {display:block;margin:0 auto 8px}
+    </style>
+    """, unsafe_allow_html=True)
     with st.sidebar:
-        st.markdown('<div style="background:linear-gradient(120deg,#6236BB,#205CC3);color:white;border-radius:50%;width:46px;text-align:center;line-height:46px;font-weight:700">'+escape(initials)+'</div>', unsafe_allow_html=True)
-        st.text(label)
-        st.text(email)
-        if st.button('Log out', key='_dp_logout'):
+        st.subheader(':material/analytics: DataPilot AI')
+        with st.popover('My account', icon=':material/account_circle:', width='stretch'), st.container(key='dp_identity'):
+            st.text(label)
+            st.text(email)
+            if allowed and st.toggle('Show Google photo', value=True, key='_dp_photo'):
+                st.markdown(f'<img src="{escape(picture, quote=True)}" referrerpolicy="no-referrer" width="48" height="48" style="border-radius:50%" alt="{escape(initials)}">', unsafe_allow_html=True)
+            else:
+                st.markdown('<div style="background:linear-gradient(120deg,#6236BB,#205CC3);color:white;border-radius:50%;width:44px;text-align:center;line-height:44px;font-weight:700">'+escape(initials)+'</div>', unsafe_allow_html=True)
             if google:
-                st.session_state.clear()
-                st.logout()
-                st.stop()
-            clear()
+                st.link_button('Manage Google account', 'https://myaccount.google.com/')
+            elif st.button('Email me a password reset link'):
+                try:
+                    call(st.secrets['FIREBASE_WEB_API_KEY'], 'sendOobCode',
+                         dict(email=email, requestType='PASSWORD_RESET'))
+                    st.success('Check your inbox for the reset link.')
+                except (OSError, ValueError, KeyError):
+                    st.error('Could not send email. Try again later.')
+            if st.button('Log out', key='_dp_logout', width='stretch'):
+                if google:
+                    st.session_state.clear()
+                    st.logout()
+                    st.stop()
+                clear()
+
+
+def verified(key, token):
+    users = call(key, 'lookup', {'idToken': token}).get('users', [])
+    return len(users) == 1 and users[0].get('emailVerified') is True
+
+
+def verification_notice(key, token):
+    try:
+        call(key, 'sendOobCode', dict(requestType='VERIFY_EMAIL', idToken=token))
+        st.info('Check your inbox and spam folder. Follow the verification link, then log in again.')
+    except (OSError, ValueError, KeyError):
+        st.warning('Verification email unavailable. Wait a few minutes and log in again to retry.')
+
+
+def password_feedback(value):
+    if len(value) < 8:
+        return 20, 'Too short. Use at least 8 characters.'
+    if len(set(value)) < 5 or value.lower() in ('password', 'password123', '12345678', '123456789'):
+        return 30, 'Easy to guess. Choose a longer, unique passphrase.'
+    if len(value) < 14:
+        return 60, 'Acceptable length. A longer unique passphrase is safer.'
+    return 90, 'Good length. Use a unique passphrase.'
 
 
 def demo():
     import pandas as pd
+    st.markdown('<style>'+CSS+'</style>', unsafe_allow_html=True)
     st.title('DataPilot AI · Retail demo')
-    st.caption('Illustrative sales data only. Explore how discounts and costs affect profit.')
+    st.caption('Illustrative sales data only. No uploads, database connections or AI calls.')
     if st.button('Exit demo'):
         clear()
+    view = st.radio('Explore', ['Profit planner', 'Customer segments', 'Sales forecast'],
+                    horizontal=True)
+    if view == 'Customer segments':
+        st.subheader('Which repeat customers might need a follow-up?')
+        st.caption('Six fictional customers. Repeat buyers have two or more purchases.')
+        days = st.slider('Days since last purchase to flag for follow-up', 10, 100, 45)
+        people = pd.DataFrame([
+            ('C001', 6, 5, 5600), ('C002', 60, 4, 4900), ('C003', 20, 1, 890),
+            ('C004', 90, 8, 7200), ('C005', 18, 3, 2250), ('C006', 38, 2, 1800)
+        ], columns=['Customer', 'Days since purchase', 'Purchases', 'Revenue'])
+        people['Segment'] = ['One purchase' if count == 1 else
+                             'Follow up' if age >= days else 'Active repeat'
+                             for age, count in zip(people['Days since purchase'], people.Purchases)]
+        target = people[people.Segment == 'Follow up']
+        st.metric('Repeat customers to contact', len(target))
+        st.metric('Past revenue from this group', f'{target.Revenue.sum():,.0f}')
+        st.dataframe(people, hide_index=True)
+        st.stop()
+    if view == 'Sales forecast':
+        st.subheader('What might next month’s sales look like?')
+        window = st.slider('Months in the moving average', 2, 6, 3)
+        sales = [12000, 15000, 14100, 17300, 16400, 18300, 19100, 20400, 19600]
+        estimate = sum(sales[-window:]) / window
+        st.metric('October forecast', f'{estimate:,.0f}')
+        st.caption('The forecast averages the most recent months of illustrative sales. It does not account for seasonality.')
+        chart = pd.DataFrame({'Observed': sales + [None],
+                              'Forecast': [None]*8 + [sales[-1], estimate]},
+                             index=pd.date_range('2026-01-01', periods=10, freq='MS'))
+        st.line_chart(chart, color=['#6236BB','#087C79'])
+        st.stop()
     data = pd.DataFrame([
         ('Furniture', 42000, 5600), ('Technology', 58000, 10900),
         ('Office supplies', 32000, 4900), ('Technology', 26000, -850),
@@ -139,14 +232,14 @@ def require_login():
         demo()
         st.stop()
     st.markdown('<style>'+CSS+'</style>',unsafe_allow_html=True)
-    left,right=st.columns([1.08,1],gap='large')
+    left,right=st.columns([1.08,1],gap='large',vertical_alignment='center')
     left.markdown(HERO,unsafe_allow_html=True)
     with right, st.container(key='dp_account'):
         st.markdown(INTRO,unsafe_allow_html=True)
-        if ready and st.button('Continue with Google',width='stretch'):
+        if ready and st.button('Continue with Google',key='dp_google',width='stretch'):
             st.login('google')
             st.stop()
-        if st.button('Try demo · Sample data',width='stretch'):
+        if st.button('Try live demo · Sample data',key='dp_demo_start',width='stretch'):
             state.clear()
             state['_dp_demo'] = True
             st.rerun()
@@ -169,7 +262,12 @@ def require_login():
                 if '@' not in email or (n!=2 and not password):
                     st.error('Enter a valid email and complete the required fields.')
                     continue
-                if n==1 and (len(password)<8 or password!=confirm):
+                if n == 1:
+                    score, message = password_feedback(password)
+                    st.progress(score, text='Password check · ' + message)
+                    if score < 50:
+                        continue
+                if n==1 and password!=confirm:
                     st.error('Use at least 8 characters and match both passwords.')
                     continue
                 try:
@@ -181,12 +279,16 @@ def require_login():
                                 raise
                         st.success('If the account exists, check your inbox for a reset link.')
                     elif n==1:
-                        call(key,'signUp',dict(email=email,password=password,returnSecureToken=True))
-                        st.success('Account created. Open Log in to continue.')
+                        registered = call(key,'signUp',dict(email=email,password=password,returnSecureToken=True))
+                        verification_notice(key, registered['idToken'])
                     else:
                         result=call(key,'signInWithPassword',dict(email=email,password=password,returnSecureToken=True))
                         if not result.get('idToken') or not result.get('localId'):
                             raise ValueError()
+                        if not verified(key, result['idToken']):
+                            st.warning('Verify your email before accessing the workspace.')
+                            verification_notice(key, result['idToken'])
+                            continue
                         ttl=min(3600,int(result['expiresIn']))
                         if ttl<=0:
                             raise ValueError()
@@ -194,8 +296,12 @@ def require_login():
                         state['_dp_email']=result.get('email',email)
                         state['_dp_until']=time.time()+ttl
                         st.rerun()
-                except HTTPError:
+                except HTTPError as err:
+                    if err.code == 429:
+                        st.error('Too many requests. Wait a few minutes before trying again.')
+                        continue
                     st.error(['Login failed. Check your email and password.','Could not create account. Try logging in or resetting your password.','Could not request a reset. Try again later.'][n])
                 except (OSError,ValueError,KeyError):
                     st.error('Account service unavailable. Please try again later.')
+    st.markdown('<div style="text-align:center;color:#57667d;font-size:14px;margin:20px auto">DataPilot AI · Kaushic Krishnamurthy G</div>', unsafe_allow_html=True)
     st.stop()
