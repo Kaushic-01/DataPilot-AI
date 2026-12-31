@@ -55,11 +55,11 @@ HERO = """<div class="dp-story">
 <div class="dp-title">Which sales drive<br><span>the most profit?</span></div>
 <div class="dp-copy">Ask questions in plain English, explore your dashboards and forecast demand in one workspace.</div>
 <div class="dp-demo"><div class="dp-head"><b>Retail overview</b><small>Sample data</small></div>
-<div class="dp-metrics"><div>Total sales<b>930,137</b></div><div>Total profit<b>107,853</b></div><div>Profit margin<b>11.60%</b></div></div>
+<div class="dp-metrics"><div>Total sales<b>969,264</b></div><div>Total profit<b>122,490</b></div><div>Profit margin<b>12.64%</b></div></div>
 <div class="dp-head"><b>Revenue by customer</b></div>
-<div class="dp-data">C000<div><i style="width:100%"></i></div><b>34,844</b></div>
-<div class="dp-data">C003<div><i style="width:64.57%"></i></div><b>22,499</b></div>
-<div class="dp-data">C001<div><i style="width:31.23%"></i></div><b>10,883</b></div></div></div>"""
+<div class="dp-data">C225<div><i style="width:100%"></i></div><b>10,967</b></div>
+<div class="dp-data">C180<div><i style="width:97.83%"></i></div><b>10,729</b></div>
+<div class="dp-data">C050<div><i style="width:85.85%"></i></div><b>9,415</b></div></div></div>"""
 INTRO = '<div class="dp-welcome">Welcome back</div><div class="dp-muted">Log in to your DataPilot AI workspace.</div>'
 
 def call(key, action, payload):
@@ -144,63 +144,121 @@ def password_feedback(value):
     return 90, 'Good length. Use a unique passphrase.'
 
 
-def demo():
+def retail_sample():
+    import random
     import pandas as pd
-    st.markdown('<style>'+CSS+'</style>', unsafe_allow_html=True)
-    st.title('DataPilot AI · Retail demo')
-    st.caption('Illustrative sales data only. No uploads, database connections or AI calls.')
+    rng = random.Random(32)
+    rows = []
+    for i in range(1000):
+        day = (i * 365) // 1000
+        category, margin = rng.choice([('Furniture', 9), ('Technology', 17),
+                                       ('Office supplies', 12)])
+        sales = rng.randint(80, 1500) + day
+        rows.append((pd.Timestamp('2025-01-01') + pd.Timedelta(days=day),
+                     category, f'C{rng.randrange(240):03}', sales,
+                     round(sales * (margin + rng.randint(-18, 18)) / 100, 2)))
+    return pd.DataFrame(rows, columns=['Date', 'Category', 'Customer', 'Sales', 'Profit'])
+
+
+def scenario(data, discount):
+    change = data.Sales * discount / 100
+    return data.assign(Sales=(data.Sales-change).round(2),
+                       Profit=(data.Profit-change).round(2))
+
+
+def segments(data, days):
+    customers = data.groupby('Customer').agg(
+        Orders=('Sales', 'size'), Revenue=('Sales', 'sum'), Last=('Date', 'max'))
+    customers['Days since purchase'] = (data.Date.max()-customers.pop('Last')).dt.days
+    customers['Segment'] = 'Active repeat'
+    customers.loc[customers['Days since purchase'] >= days, 'Segment'] = 'Follow up'
+    customers.loc[customers.Orders == 1, 'Segment'] = 'One order'
+    return customers
+
+
+def outlook(data, window):
+    import pandas as pd
+    monthly = data.resample('MS', on='Date').Sales.sum()
+    chart = monthly.to_frame('Historical')
+    chart['Forecast'] = monthly.rolling(window).mean().shift()
+    chart.loc[monthly.index[-1] + pd.offsets.MonthBegin()] = [
+        float('nan'), monthly.tail(window).mean()]
+    return chart
+
+
+def demo():
+    st.html('<style>'+CSS+"""
+    [data-testid=stMainBlockContainer]{padding-top:4rem;max-width:1280px}
+    .dp-banner{background:linear-gradient(110deg,#6236bb,#205cc3);color:white;
+      border-radius:16px;padding:22px 26px;font:700 28px/1.3 sans-serif}
+    .dp-banner small{display:block;font:400 15px/1.5 sans-serif;margin-top:6px}
+    [data-testid=stMetric]{padding:16px;border-radius:14px;border-top:3px solid #6236bb;
+      background:linear-gradient(120deg,#efeafb,#fff);color:#182443}
+    [data-testid=stColumn]:nth-child(2) [data-testid=stMetric]{border-color:#205cc3;background:#eff5ff}
+    [data-testid=stColumn]:nth-child(3) [data-testid=stMetric]{border-color:#087c79;background:#e7f7f4}
+    [data-testid=stMetric] *{color:#182443!important}
+    [data-testid=stTabs] [aria-selected=true]{color:#087c79;font-weight:700}
+    </style><div class="dp-banner">DataPilot AI · Retail dashboard
+    <small>1,000 simulated orders · January–December 2025 · Amounts in INR</small></div>""")
+    intro, login, signup = st.columns([3,1,1])
+    intro.caption('Guest demo · Sample data only. No uploads, databases or AI calls.')
+    for col, label in [(login, 'Log in'), (signup, 'Sign up')]:
+        if col.button(label, key='demo_'+label.replace(' ', '_'), width='stretch'):
+            st.session_state.clear()
+            st.session_state['_dp_start_tab'] = label
+            st.rerun()
+    data = retail_sample()
+    purple, blue = '#6236bb', '#205cc3'
+    planner, group, forecast = st.tabs(['Profit planner', 'Customer segments', 'Sales forecast'])
+    with planner:
+        left, right = st.columns(2)
+        category = left.selectbox('Category', ['All', *sorted(data.Category.unique())])
+        pct = right.slider('Extra discount (%)', 0, 25, 0)
+        base = data if category == 'All' else data[data.Category == category]
+        result = scenario(base, pct)
+        sales, profit = result.Sales.sum(), result.Profit.sum()
+        a,b,c = st.columns(3)
+        a.metric('Sales', f'₹{sales:,.0f}')
+        b.metric('Profit', f'₹{profit:,.0f}')
+        c.metric('Margin', f'{profit/sales:.2%}')
+        limit = base.Profit.sum()/base.Sales.sum()
+        if pct == 0:
+            st.info(f'No extra discount applied. With costs and volume fixed, a discount of about {limit:.2%} would bring profit to zero.')
+        else:
+            st.info(f'At {pct}% off, profit falls by ₹{base.Profit.sum()-profit:,.0f} with costs and volume fixed. Break-even discount is {limit:.2%}.')
+        totals = result.groupby('Category')[['Sales','Profit']].sum()
+        st.bar_chart(totals, y=['Sales','Profit'], stack=False, color=[purple,blue])
+        with st.expander('View scenario totals'):
+            st.dataframe(totals.round(2))
+    with group:
+        st.subheader('Which repeat buyers need a follow-up?')
+        days = st.slider('Days since last order', 10, 180, 60)
+        customers = segments(data, days)
+        target = customers[customers.Segment == 'Follow up']
+        a,b,c = st.columns(3)
+        a.metric('Customers', len(customers))
+        b.metric('Follow up', len(target))
+        c.metric('Past sales to this group', f'₹{target.Revenue.sum():,.0f}')
+        st.caption(f'All categories, before discounts. Repeat buyers inactive for at least {days} days as of 31 Dec 2025 are flagged.')
+        st.bar_chart(customers.Segment.value_counts().rename('Customers'), color='#087c79')
+        only = st.checkbox('Show follow-up list only', value=True)
+        st.dataframe((target if only else customers).sort_values('Revenue', ascending=False).round(2))
+    with forecast:
+        st.subheader('What sales might January bring?')
+        window = st.slider('Months in moving average', 2, 6, 3)
+        chart = outlook(data, window)
+        estimate = chart.Forecast.iloc[-1]
+        last = chart.Historical.iloc[-2]
+        mae = (chart.Historical-chart.Forecast).abs().tail(7).mean()
+        a,b,c = st.columns(3)
+        a.metric('December 2025', f'₹{last:,.0f}')
+        b.metric('January 2026 forecast', f'₹{estimate:,.0f}')
+        c.metric('Mean absolute error', f'₹{mae:,.0f}')
+        st.info(f'January is projected {estimate/last-1:+.1%} versus December. Each forecast uses only the previous {window} months.')
+        st.line_chart(chart, y=['Historical','Forecast'], color=[blue,purple])
+        st.caption('All categories, before discounts. Error covers July–December 2025. This baseline does not model seasonality.')
     if st.button('Exit demo'):
         clear()
-    view = st.radio('Explore', ['Profit planner', 'Customer segments', 'Sales forecast'],
-                    horizontal=True)
-    if view == 'Customer segments':
-        st.subheader('Which repeat customers might need a follow-up?')
-        st.caption('Six fictional customers. Repeat buyers have two or more purchases.')
-        days = st.slider('Days since last purchase to flag for follow-up', 10, 100, 45)
-        people = pd.DataFrame([
-            ('C001', 6, 5, 5600), ('C002', 60, 4, 4900), ('C003', 20, 1, 890),
-            ('C004', 90, 8, 7200), ('C005', 18, 3, 2250), ('C006', 38, 2, 1800)
-        ], columns=['Customer', 'Days since purchase', 'Purchases', 'Revenue'])
-        people['Segment'] = ['One purchase' if count == 1 else
-                             'Follow up' if age >= days else 'Active repeat'
-                             for age, count in zip(people['Days since purchase'], people.Purchases)]
-        target = people[people.Segment == 'Follow up']
-        st.metric('Repeat customers to contact', len(target))
-        st.metric('Past revenue from this group', f'{target.Revenue.sum():,.0f}')
-        st.dataframe(people, hide_index=True)
-        st.stop()
-    if view == 'Sales forecast':
-        st.subheader('What might next month’s sales look like?')
-        window = st.slider('Months in the moving average', 2, 6, 3)
-        sales = [12000, 15000, 14100, 17300, 16400, 18300, 19100, 20400, 19600]
-        estimate = sum(sales[-window:]) / window
-        st.metric('October forecast', f'{estimate:,.0f}')
-        st.caption('The forecast averages the most recent months of illustrative sales. It does not account for seasonality.')
-        chart = pd.DataFrame({'Observed': sales + [None],
-                              'Forecast': [None]*8 + [sales[-1], estimate]},
-                             index=pd.date_range('2026-01-01', periods=10, freq='MS'))
-        st.line_chart(chart, color=['#6236BB','#087C79'])
-        st.stop()
-    data = pd.DataFrame([
-        ('Furniture', 42000, 5600), ('Technology', 58000, 10900),
-        ('Office supplies', 32000, 4900), ('Technology', 26000, -850),
-        ('Furniture', 18000, -1250), ('Office supplies', 15000, 3100)
-    ], columns=['Category','Sales','Profit'])
-    choice = st.selectbox('Category', ['All', *data.Category.unique()])
-    if choice != 'All':
-        data = data[data.Category == choice].copy()
-    discount = st.slider('Additional discount (%)', 0, 25, 0)
-    reduction = data.Sales * discount / 100
-    data['Sales'] = data.Sales - reduction
-    data['Profit'] = data.Profit - reduction
-    st.caption('Volume and costs stay fixed. Each discount reduces both sales and profit.')
-    sales, profit = data.Sales.sum(), data.Profit.sum()
-    a,b,c = st.columns(3)
-    a.metric('Sales', f'{sales:,.0f}')
-    b.metric('Profit', f'{profit:,.0f}')
-    c.metric('Margin', f'{profit/sales:.2%}')
-    st.bar_chart(data.groupby('Category').sum(), color=['#6236BB','#205CC3'])
-    st.dataframe(data, hide_index=True)
     st.stop()
 
 
@@ -250,7 +308,7 @@ def require_login():
         if not key:
             st.warning('Account access needs a Firebase web API key. See SETUP.md.')
         labels=['Log in','Sign up','Forgot password']
-        for n,tab in enumerate(st.tabs(labels)):
+        for n,tab in enumerate(st.tabs(labels, default=state.pop('_dp_start_tab', 'Log in'))):
             with tab, st.form(f'dp_form_{n}',border=False,clear_on_submit=True):
                 email=st.text_input('Email',placeholder='you@example.com',key=f'_dp_email{n}').strip()
                 if n!=2:
