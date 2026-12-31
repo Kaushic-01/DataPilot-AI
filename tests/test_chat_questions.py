@@ -1,4 +1,3 @@
-from pathlib import Path
 import pytest
 from tools.chat_questions import questions
 
@@ -13,8 +12,7 @@ def test_limit():
         questions("\n".join(f"{i}) Total sales?" for i in range(6)))
 
 
-def test_numbered_chat(monkeypatch):
-    from streamlit.testing.v1 import AppTest
+def test_numbered_chat(monkeypatch, workspace_app):
     import pandas as pd
     calls = []
 
@@ -26,8 +24,7 @@ def test_numbered_chat(monkeypatch):
 
     monkeypatch.setattr("agents.master_agent.run_master_agent", answer)
     monkeypatch.setattr("agents.driver_agent.chat_driver", lambda *_: None)
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"),
-                            default_timeout=30).run()
+    app = workspace_app.run()
     next(b for b in app.button if b.label == "Try Sample Dataset").click().run()
     app.sidebar.selectbox[0].set_value("SQL & AI").run()
     app.sidebar.radio[0].set_value("AI analyst").run()

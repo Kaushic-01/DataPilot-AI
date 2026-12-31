@@ -1,10 +1,5 @@
-from pathlib import Path
-from streamlit.testing.v1 import AppTest
-
-
-def test_colour_preserves_answer():
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"),
-                            default_timeout=30).run()
+def test_colour_preserves_answer(workspace_app):
+    app = workspace_app.run()
     next(b for b in app.button if b.label == "Try Sample Dataset").click().run()
     app.sidebar.selectbox[0].set_value("SQL & AI").run()
     app.sidebar.radio[0].set_value("AI analyst").run()

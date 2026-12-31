@@ -1,8 +1,6 @@
 from io import BytesIO
-from pathlib import Path
 import pandas as pd
 from openpyxl import load_workbook
-from streamlit.testing.v1 import AppTest
 from tools.auto_dashboard import inspect, analyse, workbook
 
 
@@ -36,13 +34,13 @@ def test_text_and_safe_export():
     assert "Coverage" in analyse(df)[3]
 
 
-def test_app(monkeypatch):
+def test_app(monkeypatch, workspace_app):
     calls = []
     def respond(prompt):
         calls.append(prompt)
         return "**Test commentary** $54,550"
     monkeypatch.setattr("agents.analyst_agent.ask_llm", respond)
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30).run()
+    app = workspace_app.run()
     next(b for b in app.button if b.label == "Try Sample Dataset").click().run()
     app.toggle(key="dp_auto_dashboard").set_value(True).run()
     assert not app.error and not app.exception and not calls

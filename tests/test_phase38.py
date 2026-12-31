@@ -1,7 +1,4 @@
-from pathlib import Path
-
 import plotly.graph_objects as go
-from streamlit.testing.v1 import AppTest
 
 from tools.ui_helpers import chart_ink, style_chart
 
@@ -15,9 +12,8 @@ def test_chart_labels():
     assert fig.data[1].insidetextfont.color[0] == "#FFFFFF"
 
 
-def test_quick_switch_and_filters():
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"),
-                            default_timeout=30).run()
+def test_quick_switch_and_filters(workspace_app):
+    app = workspace_app.run()
     next(b for b in app.button if b.label == "Try Sample Dataset").click().run()
     widget = app.multiselect(key="dp_filter_0")
     widget.select(widget.options[0]).run()

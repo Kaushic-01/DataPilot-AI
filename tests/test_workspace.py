@@ -1,18 +1,12 @@
-from pathlib import Path
-
-from streamlit.testing.v1 import AppTest
-
-
-def demo():
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"),
-                            default_timeout=30).run()
+def demo(workspace_app):
+    app = workspace_app.run()
     next(b for b in app.button if b.label == "Try Sample Dataset").click().run()
     assert not app.exception and "source_id" in app.session_state
     return app
 
 
-def test_sample_navigation():
-    app = demo()
+def test_sample_navigation(workspace_app):
+    app = demo(workspace_app)
     visited = []
     for section in app.sidebar.selectbox[0].options:
         app.sidebar.selectbox[0].set_value(section).run()
@@ -24,8 +18,8 @@ def test_sample_navigation():
     assert len(set(visited)) == len(visited) == 16
 
 
-def test_exit_demo_from_settings():
-    app = demo()
+def test_exit_demo_from_settings(workspace_app):
+    app = demo(workspace_app)
     app.sidebar.selectbox[0].set_value("Reports & settings").run()
     app.sidebar.radio[0].set_value("Settings").run()
     keys = ("dp_fit", "forecast_run", "dp_summary", "dp_new_test", "dp_scenario_open")
@@ -38,8 +32,8 @@ def test_exit_demo_from_settings():
     assert not app.session_state["exports"]
 
 
-def test_replace_and_remove_upload():
-    app = demo()
+def test_replace_and_remove_upload(workspace_app):
+    app = demo(workspace_app)
     data = b"quantity,sales\n1,10\n2,20\n"
     app.sidebar.radio[0].set_value("Data profiling").run()
     app.file_uploader[0].upload("sales.csv", data, "text/csv").run()

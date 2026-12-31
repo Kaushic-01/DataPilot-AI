@@ -1,10 +1,8 @@
 from io import BytesIO
-from pathlib import Path
 
 import pandas as pd
 import pytest
 from openpyxl import load_workbook
-from streamlit.testing.v1 import AppTest
 from tools.relationships import audit, join, export, read_table, suggestions
 
 
@@ -42,8 +40,8 @@ def test_csv_and_xlsx():
     assert result["Customer ID"].iloc[0] == "001"
 
 
-def test_workspace_join():
-    app = AppTest.from_file(str(Path(__file__).resolve().parents[1]/"app.py"), default_timeout=30).run()
+def test_workspace_join(workspace_app):
+    app = workspace_app.run()
     app.checkbox(key="dp_join_mode").check().run()
     uploader = app.file_uploader[0]
     uploader.upload("Orders.csv", b"customer_id,product_id,sales\n1,A,10\n2,B,50\n1,B,40", "text/csv")

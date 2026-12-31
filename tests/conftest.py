@@ -15,6 +15,19 @@ from tools.data_cleaning import (
 
 
 @pytest.fixture
+def workspace_app():
+    """Seed a fresh signed-in session before the first Streamlit run."""
+    import time
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"),
+                            default_timeout=30)
+    app.session_state["_dp_email"] = "workspace@example.invalid"
+    app.session_state["_dp_until"] = time.time() + 3600
+    return app
+
+
+@pytest.fixture
 def raw():
     return pd.read_csv(Path(__file__).resolve().parents[1] / "data" / "dirty_sales.csv")
 
