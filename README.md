@@ -8,6 +8,14 @@
 
 [Architecture](#architecture) · [Input limits](#input-limits-and-privacy) · [Release notes](RELEASE_NOTES.md)
 
+## Try DataPilot
+
+**Explore without an account.** Select **Try live demo · Sample data** to explore 1,000 simulated orders. Set the extra discount to 10%, see which repeat buyers need a follow-up, or adjust the moving average for the sales forecast. The guest demo has no file uploads, database connections or AI calls.
+
+**Use the full workspace.** Choose **Continue with Google** or **Sign up** with email and password. For email registration, follow the verification link before logging in. Use **Forgot password** for recovery and **My account → Log out** to end your session.
+
+For the walkthrough below, sign in and select **Try Sample Dataset**. This opens a separate 13-row file designed for data cleaning.
+
 ## Why did sales change?
 
 The [sample retail file](data/dirty_sales.csv) contains two duplicate rows and two missing sales values. Comparing only the initial and final totals hides two much larger changes.
@@ -108,6 +116,8 @@ python -m streamlit run app.py
 ```
 
 On macOS or Linux, create the environment with `python3.12 -m venv .venv` and activate it with `source .venv/bin/activate`. Open [localhost:8501](http://localhost:8501). The sample walkthrough needs no AI credentials. For Excel uploads, DataPilot reads the first worksheet.
+
+For full workspace access, follow the [authentication setup](DEPLOYMENT.md#authentication). The guest demo works without provider credentials.
 
 ### Optional AI setup
 

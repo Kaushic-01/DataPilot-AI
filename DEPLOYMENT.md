@@ -30,7 +30,41 @@ reach a laptop from Community Cloud. AI requests can send data to Groq.
 Restrict access and set provider usage limits before sharing. Anyone with
 access could consume the configured account's quota.
 
+## Authentication
+
+The guest demo runs without authentication credentials. Configure one or both sign-in methods to access the full workspace.
+
+- **Email** — Enable Email/Password in Firebase Authentication and copy the web app API key. Sign-up sends a verification email. Users must verify before entering the workspace.
+- **Google** — Create a Google OAuth web application client and register the exact callback URL for each environment. Streamlit handles Google sign-in directly.
+
+For local development, place the following in `.streamlit/secrets.toml`. For Community Cloud, use **Settings → Secrets** and replace the local callback with `https://YOUR-APP.streamlit.app/oauth2callback` using your actual hostname. Keep Firebase and Groq settings above the first TOML section. Omit settings for unused providers.
+
+```toml
+FIREBASE_WEB_API_KEY = "REPLACE_WITH_FIREBASE_WEB_KEY"
+
+[auth]
+redirect_uri = "http://localhost:8501/oauth2callback"
+cookie_secret = "REPLACE_WITH_RANDOM_VALUE"
+
+[auth.google]
+client_id = "REPLACE_WITH_GOOGLE_WEB_CLIENT_ID"
+client_secret = "REPLACE_WITH_MATCHING_CLIENT_SECRET"
+server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+```
+
+Generate a separate cookie secret for each environment in PowerShell. Paste the clipboard value between the quotes and save. Restart the app after updating secrets.
+
+```powershell
+python -c "import secrets; print(secrets.token_hex(32))" | Set-Clipboard
+```
+
+Never commit or share secrets. Replace exposed credentials and revoke the old values.
+
 ## Verify and recover
+
+- In a private window, check the three guest tabs and exit the demo. Confirm no upload controls appear until login.
+- Test Google sign-in, email verification, password reset and logout with test accounts. Confirm an unverified email cannot open the workspace.
+- Sign in before testing the workspace sample and AI features.
 
 - Open the sample dashboard, change a filter, then exit demo mode.
 - Under Reports & settings, run Check AI Connection. Test one AI question

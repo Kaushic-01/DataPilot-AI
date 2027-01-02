@@ -1,4 +1,18 @@
-# DataPilot AI v1.0.0
+# DataPilot AI release notes
+
+## Login and guest demo | 2 January 2027
+
+[Application commit 1110b35](https://github.com/Kaushic-01/DataPilot-AI/commit/1110b35)
+
+- Sign in through Google or a verified Firebase email account. Reset a forgotten password by email and log out from My account.
+- Explore profitability, customer follow-up and sales forecasting without an account using 1,000 simulated orders.
+- Keep uploads, database connections and AI requests in the signed-in workspace.
+
+The maintainer reported 238 passing local tests and a clean dependency check. Production sign-in, email verification, password recovery and logout were checked manually. Workspace tests simulate an authenticated session. See the [deployment guide](DEPLOYMENT.md#authentication) before upgrading.
+
+---
+
+## DataPilot AI v1.0.0
 
 DataPilot brings data preparation, business reporting and model evaluation into a 16-page Streamlit workspace. Start with the [sample analysis](README.md#why-did-sales-change) to see how cleaning decisions change the reported numbers.
 
